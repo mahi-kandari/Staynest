@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    @apply text-slate-800 bg-white font-sans antialiased selection:bg-rose-100 selection:text-rose-600;
+  }
+}
+
+/* Custom scrollbar for horizontal category filter bar */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
