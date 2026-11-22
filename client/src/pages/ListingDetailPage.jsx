@@ -321,12 +321,12 @@ const ListingDetailPage = () => {
       </div>
 
       {/* Details & Booking Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+      <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">
         {/* Left Column: Description, Amenities, Host info */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="min-w-0 space-y-8">
           {/* Host info & Room highlights */}
-          <div className="flex items-center justify-between pb-6 border-b border-slate-200">
-            <div>
+          <div className="flex items-start justify-between gap-4 pb-6 border-b border-slate-200">
+            <div className="min-w-0">
               <h2 className="text-xl font-semibold text-slate-900">
                 {listing.propertyType} hosted by {listing.host?.name || 'Superhost Elena'}
               </h2>
@@ -341,7 +341,7 @@ const ListingDetailPage = () => {
                 `https://api.dicebear.com/7.x/avataaars/svg?seed=${listing.host?.name || 'host'}`
               }
               alt="Host"
-              className="w-14 h-14 rounded-full object-cover border border-slate-200 shadow-sm"
+              className="h-14 w-14 shrink-0 rounded-full object-cover border border-slate-200 shadow-sm"
             />
           </div>
 
@@ -402,7 +402,7 @@ const ListingDetailPage = () => {
         </div>
 
         {/* Right Column: Sticky Booking Widget */}
-        <div className="lg:col-span-1">
+        <div className="w-full">
           <div className="sticky top-28 bg-white border border-slate-200 rounded-3xl p-6 shadow-xl space-y-4">
             <div className="flex justify-between items-baseline">
               <div>
