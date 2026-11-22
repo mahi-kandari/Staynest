@@ -1,6 +1,6 @@
-# Staynest (Airbnb Clone) - MERN Stack Capstone Project (Module 8)
+# Staynest  - MERN Stack Capstone Project 
 
-A modern, full-featured **Airbnb Clone Web Application** built with the **MERN Stack** (MongoDB, Express.js, React.js, Node.js). It provides end-to-end functionality for searching accommodations, filtering by categories, viewing detailed amenities and photos, booking stays with collision/availability detection, and managing host listings.
+A modern, full-featured **Accomodation Booking Platform** built with the **MERN Stack** (MongoDB, Express.js, React.js, Node.js). It provides end-to-end functionality for searching accommodations, filtering by categories, viewing detailed amenities and photos, booking stays with collision/availability detection, and managing host listings.
 
 ---
 
