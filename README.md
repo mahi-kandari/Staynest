@@ -3,6 +3,9 @@
 A modern, full-featured **Accomodation Booking Platform** built with the **MERN Stack** (MongoDB, Express.js, React.js, Node.js). It provides end-to-end functionality for searching accommodations, filtering by categories, viewing detailed amenities and photos, booking stays with collision/availability detection, and managing host listings.
 
 ---
+<img width="1470" height="713" alt="Screenshot 2026-11-22 at 3 02 25 PM" src="https://github.com/user-attachments/assets/b8e47f38-2eda-4625-b5db-544b02c1e23e" />
+<img width="1470" height="799" alt="Screenshot 2026-11-22 at 3 02 34 PM" src="https://github.com/user-attachments/assets/9f6dddc7-31e3-4a37-b7a6-5c2ea52c537d" />
+
 
 ## 🌟 Key Features
 
