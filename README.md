@@ -8,6 +8,10 @@
 
 
 Staynest is a full-stack stay-booking marketplace built with React, Node.js, Express and PostgreSQL. Guests can discover, save and book stays, hosts can manage listings, and admins have their own role-based access.
+<img width="1470" height="759" alt="Screenshot 2026-12-24 at 1 30 40 AM" src="https://github.com/user-attachments/assets/5519f2c2-94de-4c28-a095-cc2bc2d5accc" />
+<img width="1470" height="706" alt="Screenshot 2026-12-24 at 1 31 28 AM" src="https://github.com/user-attachments/assets/24228fe8-c952-4d79-9b0c-d965649faa07" />
+<img width="1470" height="719" alt="Screenshot 2026-12-24 at 1 31 50 AM" src="https://github.com/user-attachments/assets/2ce568bb-f107-4b54-a54e-39a70fb0f379" />
+<img width="885" height="663" alt="Screenshot 2026-12-24 at 1 32 26 AM" src="https://github.com/user-attachments/assets/777d8213-3c2b-4148-9ae1-7867153e8601" />
 
 ## Contents
 
