@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import { COMMON_AMENITIES } from '../utils/amenities';
 import { CATEGORIES } from '../components/listings/CategoryFilter';
 import {
   UploadCloud,
-  Plus,
   Trash2,
   CheckCircle,
   AlertCircle,
@@ -34,40 +34,32 @@ import {
   TreePine,
 } from 'lucide-react';
 
-const COMMON_AMENITIES = [
-  'Wifi',
-  'Kitchen',
-  'Free parking',
-  'Air conditioning',
-  'Dedicated workspace',
-  'Pool',
-  'Hot tub',
-  'EV charger',
-  'Patio or balcony',
-  'BBQ grill',
-  'Indoor fireplace',
-  'Beach access',
-  'Bonfire area',
-  'Outdoor seating',
-  'Heating',
-  'Board games',
-  'Private deck',
-  'Kitchenette',
-  'Nature trails',
-  'River views',
-  'Coffee plantation views',
-  'Fireplace',
-  'Balcony',
-  'Breakfast',
-  'Hiking trails',
-];
-
 const AMENITY_ICONS = {
   Wifi,
+  'Wi-Fi': Wifi,
   Kitchen: CookingPot,
   'Free parking': Car,
   'Air conditioning': Wind,
   'Dedicated workspace': BriefcaseBusiness,
+  'Co-working space': BriefcaseBusiness,
+  'Business centre': BriefcaseBusiness,
+  'Meeting rooms': BriefcaseBusiness,
+  Elevator: Building2,
+  'Step-free entrance': Footprints,
+  'Ground-floor bedroom': Building2,
+  'Wheelchair accessible': Footprints,
+  'Accessible bathroom': Footprints,
+  'Grab bars': Building2,
+  'Shower chair': Sofa,
+  'Family room': Sofa,
+  'Family suite': Sofa,
+  Crib: Sofa,
+  'High chair': Sofa,
+  'Child safety gate': LockKeyhole,
+  'Quiet room': Sofa,
+  'Quiet garden': TreePine,
+  'Soundproof windows': Building2,
+  'Blackout curtains': Sofa,
   Pool: Waves,
   'Hot tub': Waves,
   'EV charger': Car,
@@ -120,15 +112,13 @@ const CreateListingPage = () => {
     checkOutTime: '11:00',
   });
 
-  const [selectedAmenities, setSelectedAmenities] = useState(['Wifi', 'Kitchen', 'Free parking']);
-  const [imageUrl, setImageUrl] = useState('');
-  const [images, setImages] = useState([]);
+  const [selectedAmenities, setSelectedAmenities] = useState(['Wi-Fi', 'Kitchen', 'Free parking']);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [filePreviews, setFilePreviews] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const imageCount = images.length + selectedFiles.length;
+  const imageCount = selectedFiles.length;
 
   useEffect(() => {
     const previews = selectedFiles.map((file) => URL.createObjectURL(file));
@@ -147,22 +137,11 @@ const CreateListingPage = () => {
     );
   };
 
-  const addImageUrl = () => {
-    if (imageUrl.trim() && imageCount < 6) {
-      setImages((prev) => [...prev, imageUrl.trim()]);
-      setImageUrl('');
-    }
-  };
-
-  const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
-  };
-
   const handleFileChange = (e) => {
     if (e.target.files) {
       const newFiles = Array.from(e.target.files);
       setSelectedFiles((currentFiles) => {
-        const availableSlots = 6 - images.length - currentFiles.length;
+        const availableSlots = 6 - currentFiles.length;
         return [...currentFiles, ...newFiles].slice(0, currentFiles.length + Math.max(0, availableSlots));
       });
       e.target.value = '';
@@ -181,19 +160,12 @@ const CreateListingPage = () => {
     setLoading(true);
 
     try {
-      // Use FormData if files were selected for Multer upload, or JSON
       const dataPayload = new FormData();
       Object.keys(formData).forEach((key) => {
         dataPayload.append(key, formData[key]);
       });
       dataPayload.append('amenities', JSON.stringify(selectedAmenities));
 
-      // Append image URLs
-      images.forEach((img) => {
-        dataPayload.append('images', img);
-      });
-
-      // Append local file uploads
       selectedFiles.forEach((file) => {
         dataPayload.append('images', file);
       });
@@ -472,6 +444,9 @@ const CreateListingPage = () => {
         {/* Step 4: Amenities Selection */}
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
           <h2 className="text-lg font-bold text-slate-900">4. Amenities Offered</h2>
+          <p className="text-sm text-slate-500">
+            Select only features available at this property. Guests use these details to compare stays.
+          </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {COMMON_AMENITIES.map((amenity) => {
               const checked = selectedAmenities.includes(amenity);
@@ -503,30 +478,9 @@ const CreateListingPage = () => {
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
           <h2 className="text-lg font-bold text-slate-900">5. Property Photos</h2>
           <p className="text-xs text-slate-500">
-            Provide direct image URLs (Unsplash/online) or upload files from your device.
+            Upload property photos. Images are stored securely in Cloudinary.
           </p>
 
-          {/* Add image URL */}
-          <div className="flex gap-2">
-            <input
-              type="url"
-              placeholder="Paste image URL (e.g. https://images.unsplash.com/...)"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              className="flex-1 px-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-            />
-            <button
-              type="button"
-              onClick={addImageUrl}
-              disabled={imageCount >= 6}
-              className="px-5 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold flex items-center space-x-1 transition cursor-pointer disabled:opacity-40"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add URL</span>
-            </button>
-          </div>
-
-          {/* File Upload input */}
           <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center hover:border-slate-400 transition cursor-pointer relative">
             <input
               type="file"
@@ -538,30 +492,23 @@ const CreateListingPage = () => {
             />
             <UploadCloud className="w-8 h-8 text-slate-400 mx-auto mb-2" />
             <span className="text-xs font-semibold text-slate-700 block">
-              Drag and drop or click to upload photos from device (Multer)
+              Drag and drop or click to upload photos from device
             </span>
             <span className="text-[10px] text-slate-400">Add 3–6 photos · JPEG, PNG, WebP up to 5MB</span>
           </div>
 
-          {/* Selected File Previews */}
-          {/* Image Previews */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-            {images.map((img, idx) => (
-              <div key={idx} className="relative aspect-video rounded-xl overflow-hidden group border border-slate-200">
-                <img src={img} alt={`Property preview ${idx}`} className="w-full h-full object-cover" />
+            {filePreviews.map((preview, idx) => (
+              <div key={preview} className="group relative aspect-video overflow-hidden rounded-xl border border-slate-200">
+                <img src={preview} alt={`Uploaded property preview ${idx + 1}`} className="h-full w-full object-cover" />
                 <button
                   type="button"
-                  onClick={() => removeImage(idx)}
-                  className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition shadow"
-                  aria-label="Remove image"
+                  onClick={() => setSelectedFiles((current) => current.filter((_, index) => index !== idx))}
+                  className="absolute right-1 top-1 rounded-full bg-red-600 p-1 text-white opacity-0 shadow transition group-hover:opacity-100"
+                  aria-label={`Remove photo ${idx + 1}`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
-              </div>
-            ))}
-            {filePreviews.map((preview, idx) => (
-              <div key={preview} className="relative aspect-video overflow-hidden rounded-xl border border-slate-200">
-                <img src={preview} alt={`Uploaded property preview ${idx + 1}`} className="h-full w-full object-cover" />
               </div>
             ))}
           </div>

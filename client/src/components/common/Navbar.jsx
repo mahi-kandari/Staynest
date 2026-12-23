@@ -8,6 +8,7 @@ import {
   Calendar,
   Home,
   PlusCircle,
+  CalendarCheck,
   LogOut,
   Settings,
 } from 'lucide-react';
@@ -119,6 +120,17 @@ const Navbar = () => {
                         <Settings className="w-4 h-4 text-slate-500" />
                         <span>Profile settings</span>
                       </Link>
+
+                      {['host', 'admin'].includes(user.role) && (
+                        <Link
+                          to="/host-reservations"
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center space-x-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition"
+                        >
+                          <CalendarCheck className="w-4 h-4 text-slate-500" />
+                          <span>Guest reservations</span>
+                        </Link>
+                      )}
 
                       {['host', 'admin'].includes(user.role) && (
                         <Link

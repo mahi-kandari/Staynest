@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axios';
+import { COMMON_AMENITIES } from '../utils/amenities';
 
 const EditListingPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [form, setForm] = useState(null);
+  const [amenities, setAmenities] = useState([]);
   const [images, setImages] = useState([]);
   const [newFiles, setNewFiles] = useState([]);
   const [status, setStatus] = useState('');
@@ -30,6 +32,7 @@ const EditListingPage = () => {
           checkInTime: listing.checkInTime || '14:00',
           checkOutTime: listing.checkOutTime || '11:00',
         });
+        setAmenities(listing.amenities || []);
         setImages(listing.images || []);
       })
       .catch(() => setStatus('Unable to load this listing.'));
@@ -38,6 +41,11 @@ const EditListingPage = () => {
   if (!form) return <main className="mx-auto max-w-3xl px-4 py-16 text-center text-slate-500">{status || 'Loading listing...'}</main>;
 
   const updateField = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  const toggleAmenity = (amenity) => {
+    setAmenities((current) => current.includes(amenity)
+      ? current.filter((value) => value !== amenity)
+      : [...current, amenity]);
+  };
   const removeImage = (index) => setImages((current) => current.filter((_, imageIndex) => imageIndex !== index));
 
   const saveChanges = async (event) => {
@@ -51,6 +59,7 @@ const EditListingPage = () => {
     try {
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => payload.append(key, value));
+      payload.append('amenities', JSON.stringify(amenities));
       images.forEach((image) => payload.append('images', image));
       newFiles.forEach((file) => payload.append('images', file));
       const { data } = await api.put(`/listings/${id}`, payload, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -70,6 +79,7 @@ const EditListingPage = () => {
     ['state', 'State', 'text'], ['country', 'Country', 'text'],
     ['checkInTime', 'Check-in time', 'time'], ['checkOutTime', 'Check-out time', 'time'],
   ];
+  const amenityOptions = [...new Set([...COMMON_AMENITIES, ...amenities])];
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-6">
@@ -88,6 +98,25 @@ const EditListingPage = () => {
           Description
           <textarea name="description" rows="5" value={form.description} onChange={updateField} required className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 font-normal outline-none focus:border-rose-500" />
         </label>
+        <section>
+          <h2 className="mb-1 text-sm font-bold text-slate-800">Amenities and accessibility</h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Select only features confirmed for this property; guests use them to compare stays.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {amenityOptions.map((amenity) => (
+              <label key={amenity} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={amenities.includes(amenity)}
+                  onChange={() => toggleAmenity(amenity)}
+                  className="h-4 w-4 accent-rose-500"
+                />
+                {amenity}
+              </label>
+            ))}
+          </div>
+        </section>
         <div>
           <p className="mb-3 text-sm font-semibold text-slate-700">Photos (3–6)</p>
           <input type="file" accept="image/*" multiple onChange={(event) => setNewFiles(Array.from(event.target.files).slice(0, 6 - images.length))} />

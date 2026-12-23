@@ -74,13 +74,22 @@ const ManageListingsPage = () => {
             Manage your properties, inspect booking counts, and add new spaces.
           </p>
         </div>
-        <Link
-          to="/create-listing"
-          className="inline-flex items-center space-x-2 px-5 py-2.5 bg-rose-500 hover:bg-rose-600 text-white rounded-full text-xs font-semibold shadow-md shadow-rose-200 transition"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Create new listing</span>
-        </Link>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Link
+            to="/host-reservations"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            <CalendarCheck className="h-4 w-4" />
+            <span>View reservations</span>
+          </Link>
+          <Link
+            to="/create-listing"
+            className="inline-flex items-center justify-center space-x-2 rounded-full bg-rose-500 px-5 py-2.5 text-xs font-semibold text-white shadow-md shadow-rose-200 transition hover:bg-rose-600"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Create new listing</span>
+          </Link>
+        </div>
       </div>
 
       {loading ? (
@@ -139,15 +148,24 @@ const ManageListingsPage = () => {
                   {listing.location?.city}, {listing.location?.country}
                 </p>
 
-                <div className="flex items-center space-x-6 text-xs text-slate-700 pt-1 font-medium">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-xs font-medium text-slate-700">
                   <div className="flex items-center space-x-1 text-emerald-600 font-semibold">
                     <CalendarCheck className="w-3.5 h-3.5" />
-                    <span>{listing.bookingsCount || 0} active reservations</span>
+                    <span>
+                      {listing.bookingsCount || 0} active reservation{listing.bookingsCount === 1 ? '' : 's'}
+                    </span>
                   </div>
                   <span>·</span>
                   <span>{formatINR(listing.price)} / night</span>
                   <span>·</span>
                   <span>Max {listing.guests} guests</span>
+                  <Link
+                    to={`/host-reservations?listingId=${encodeURIComponent(listing._id)}`}
+                    className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:text-rose-700"
+                  >
+                    <CalendarCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                    View guest details
+                  </Link>
                 </div>
               </div>
 

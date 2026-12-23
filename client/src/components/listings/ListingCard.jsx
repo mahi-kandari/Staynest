@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, Heart, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatINR } from '../../utils/currency';
+import { tripFitHref } from '../../utils/tripFit';
+import TripFitBreakdown from './TripFitBreakdown';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
-const ListingCard = ({ listing }) => {
+const ListingCard = ({ listing, tripNeeds = null }) => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isLiked, setIsLiked] = useState(false);
   const { user, openAuthModal, updateUser } = useAuth();
@@ -17,6 +19,7 @@ const ListingCard = ({ listing }) => {
   const images = listing.images && listing.images.length > 0
     ? listing.images
     : ['https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?w=800'];
+  const listingHref = tripNeeds ? tripFitHref(listing._id, tripNeeds) : `/listings/${listing._id}`;
 
   const nextImage = (e) => {
     e.preventDefault();
@@ -46,7 +49,7 @@ const ListingCard = ({ listing }) => {
   };
 
   return (
-    <Link to={`/listings/${listing._id}`} className="group flex flex-col cursor-pointer block">
+    <Link to={listingHref} className="group flex flex-col cursor-pointer block">
       {/* Image Container with aspect ratio */}
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-slate-100 mb-3">
         <img
@@ -123,6 +126,7 @@ const ListingCard = ({ listing }) => {
         <span className="font-bold text-base">{formatINR(listing.price)}</span>{' '}
         <span className="text-slate-600 font-normal">night</span>
       </div>
+      <TripFitBreakdown listing={listing} needs={tripNeeds} compact />
     </Link>
   );
 };

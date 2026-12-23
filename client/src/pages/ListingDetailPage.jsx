@@ -42,9 +42,13 @@ import {
 } from 'lucide-react';
 import { differenceInDays, format, addDays } from 'date-fns';
 import { formatINR } from '../utils/currency';
+import TripFitBreakdown from '../components/listings/TripFitBreakdown';
+import ListingReviews from '../components/listings/ListingReviews';
+import { tripNeedsFromSearchParams } from '../utils/tripFit';
 
 const AMENITY_ICONS = {
   Wifi: Wifi,
+  'Wi-Fi': Wifi,
   Kitchen: CookingPot,
   'Free parking': Car,
   'Air conditioning': Wind,
@@ -54,6 +58,27 @@ const AMENITY_ICONS = {
   Gym: Dumbbell,
   'Room service': BellRing,
   'Business centre': BriefcaseBusiness,
+  'Co-working space': BriefcaseBusiness,
+  'Meeting rooms': BriefcaseBusiness,
+  Elevator: Building2,
+  'Step-free entrance': Footprints,
+  'Ground-floor bedroom': Building2,
+  'Wheelchair accessible': Footprints,
+  'Accessible bathroom': Footprints,
+  'Grab bars': Building2,
+  'Shower chair': Sofa,
+  'Family room': Sofa,
+  'Family suite': Sofa,
+  Crib: Sofa,
+  'High chair': Sofa,
+  'Child safety gate': LockKeyhole,
+  'Quiet room': Sofa,
+  'Quiet garden': TreePine,
+  'Soundproof windows': Building2,
+  'Blackout curtains': Sofa,
+  'First-aid kit': ShieldCheck,
+  'Fire extinguisher': ShieldCheck,
+  'Smoke alarm': ShieldCheck,
   'Mountain view': Mountain,
   'Garden': TreePine,
   'Bonfire area': Flame,
@@ -117,6 +142,7 @@ const ListingDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const tripNeeds = tripNeedsFromSearchParams(searchParams);
   const { user, openAuthModal, updateUser } = useAuth();
 
   const [listing, setListing] = useState(null);
@@ -399,6 +425,11 @@ const ListingDetailPage = () => {
               })}
             </div>
           </div>
+
+          <ListingReviews
+            key={`${id}-${user?._id || 'anonymous'}`}
+            listingId={id}
+          />
         </div>
 
         {/* Right Column: Sticky Booking Widget */}
@@ -416,6 +447,8 @@ const ListingDetailPage = () => {
                 <span className="text-slate-500">{listing.reviewCount ?? 0} reviews</span>
               </div>
             </div>
+
+            <TripFitBreakdown listing={listing} needs={tripNeeds} />
 
             {bookingSuccess ? (
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-center space-y-2">

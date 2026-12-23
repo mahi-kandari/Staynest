@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { formatINR } from '../utils/currency';
+import ReviewSubmissionForm from '../components/listings/ReviewSubmissionForm';
 
 const DashboardPage = () => {
   const { user } = useAuth();
@@ -21,6 +22,8 @@ const DashboardPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cancelLoadingId, setCancelLoadingId] = useState(null);
+  const [reviewOpenId, setReviewOpenId] = useState(null);
+  const [reviewSubmittedIds, setReviewSubmittedIds] = useState([]);
 
   const fetchBookings = async () => {
     setLoading(true);
@@ -110,13 +113,14 @@ const DashboardPage = () => {
             if (!listing) return null;
 
             const isCancelled = booking.status === 'cancelled';
+            const isCompleted = booking.isCompleted;
             const checkInFormatted = format(new Date(booking.checkIn), 'MMM d, yyyy · h:mm a');
             const checkOutFormatted = format(new Date(booking.checkOut), 'MMM d, yyyy · h:mm a');
 
             return (
               <div
                 key={booking._id}
-                className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row items-center gap-6 transition ${
+                className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:flex-wrap items-center gap-6 transition ${
                   isCancelled ? 'border-slate-200 opacity-65 bg-slate-50/50' : 'border-slate-200 hover:shadow-md'
                 }`}
               >
@@ -136,10 +140,12 @@ const DashboardPage = () => {
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                         isCancelled
                           ? 'bg-slate-200 text-slate-700'
-                          : 'bg-emerald-100 text-emerald-800'
+                          : isCompleted
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      {isCancelled ? 'Cancelled' : 'Confirmed'}
+                      {isCancelled ? 'Cancelled' : isCompleted ? 'Completed' : 'Confirmed'}
                     </span>
                     <span className="text-xs text-slate-400">
                       ID: {booking._id.slice(-6).toUpperCase()}
@@ -189,7 +195,22 @@ const DashboardPage = () => {
                   >
                     View Property
                   </Link>
-                  {!isCancelled && (
+                  {isCompleted && !isCancelled && (
+                    booking.hasReview || reviewSubmittedIds.includes(booking._id) ? (
+                      <span className="px-4 py-2 text-center text-xs font-semibold text-emerald-700">
+                        Review submitted
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setReviewOpenId((current) => current === booking._id ? null : booking._id)}
+                        className="flex-1 md:flex-initial px-4 py-2 border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-xl text-xs font-semibold transition"
+                      >
+                        Write a review
+                      </button>
+                    )
+                  )}
+                  {!isCancelled && !isCompleted && (
                     <button
                       onClick={() => handleCancelBooking(booking._id)}
                       disabled={cancelLoadingId === booking._id}
@@ -199,6 +220,24 @@ const DashboardPage = () => {
                     </button>
                   )}
                 </div>
+
+                {isCompleted && !isCancelled && !booking.hasReview && reviewOpenId === booking._id && (
+                  <div className="w-full md:basis-full">
+                    <ReviewSubmissionForm
+                      key={booking._id}
+                      listingId={listing._id}
+                      bookingId={booking._id}
+                      onCancel={() => setReviewOpenId(null)}
+                      onSubmitted={() => {
+                        setReviewSubmittedIds((current) => [...current, booking._id]);
+                        setBookings((current) => current.map((item) => (
+                          item._id === booking._id ? { ...item, hasReview: true } : item
+                        )));
+                        setReviewOpenId(null);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}

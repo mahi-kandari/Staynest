@@ -1,38 +1,25 @@
 import React from 'react';
-import {
-  Waves,
-  TreePine,
-  Building,
-  Palmtree,
-  Sparkles,
-  Mountain,
-  Flame,
-  Home,
-  Snowflake,
-  Castle,
-  Compass,
-  Hotel,
-} from 'lucide-react';
 import { useSearch } from '../../context/SearchContext';
+import CategoryIllustration from './CategoryIllustration';
 
 export const CATEGORIES = [
-  { id: 'All', label: 'All Places', icon: Compass },
-  { id: 'Hotels', label: 'Hotels', icon: Hotel },
-  { id: 'Amazing Pools', label: 'Private Pools', icon: Waves },
-  { id: 'Beach Houses', label: 'Beach Houses', icon: Palmtree },
-  { id: 'Villas', label: 'Villas', icon: Sparkles },
-  { id: 'Mountain Cabins', label: 'Mountain Cabins', icon: Mountain },
-  { id: 'Plantations', label: 'Plantations', icon: TreePine },
-  { id: 'Homestays', label: 'Homestays', icon: Home },
-  { id: 'Beachfront', label: 'Beachfront', icon: Palmtree },
-  { id: 'Cabins', label: 'Cabins', icon: TreePine },
-  { id: 'Iconic Cities', label: 'Iconic Cities', icon: Building },
-  { id: 'Mansions', label: 'Mansions', icon: Sparkles },
-  { id: 'Countryside', label: 'Countryside', icon: Mountain },
-  { id: 'Trending', label: 'Trending', icon: Flame },
-  { id: 'Tiny Homes', label: 'Tiny Homes', icon: Home },
-  { id: 'Skiing', label: 'Skiing', icon: Snowflake },
-  { id: 'Castles', label: 'Castles', icon: Castle },
+  { id: 'All', label: 'All Places', icon: 'balloon' },
+  { id: 'Hotels', label: 'Hotels', icon: 'hotel' },
+  { id: 'Amazing Pools', label: 'Private Pools', icon: 'pool' },
+  { id: 'Beach Houses', label: 'Beach Houses', icon: 'beach' },
+  { id: 'Villas', label: 'Villas', icon: 'villa' },
+  { id: 'Mountain Cabins', label: 'Mountain Cabins', icon: 'mountain' },
+  { id: 'Plantations', label: 'Plantations', icon: 'tree' },
+  { id: 'Homestays', label: 'Homestays', icon: 'home' },
+  { id: 'Beachfront', label: 'Beachfront', icon: 'palm' },
+  { id: 'Cabins', label: 'Cabins', icon: 'mountain' },
+  { id: 'Iconic Cities', label: 'Iconic Cities', icon: 'city' },
+  { id: 'Mansions', label: 'Mansions', icon: 'villa' },
+  { id: 'Countryside', label: 'Countryside', icon: 'tree' },
+  { id: 'Trending', label: 'Trending', icon: 'sparkle' },
+  { id: 'Tiny Homes', label: 'Tiny Homes', icon: 'home' },
+  { id: 'Skiing', label: 'Skiing', icon: 'snow' },
+  { id: 'Castles', label: 'Castles', icon: 'castle' },
 ];
 
 const CategoryFilter = () => {
@@ -43,7 +30,6 @@ const CategoryFilter = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center space-x-6 sm:space-x-8 overflow-x-auto no-scrollbar py-4">
           {CATEGORIES.map((cat) => {
-            const Icon = cat.icon;
             const isSelected = selectedCategory === cat.id;
 
             return (
@@ -56,11 +42,7 @@ const CategoryFilter = () => {
                     : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
                 }`}
               >
-                <Icon
-                  className={`w-6 h-6 transition-transform group-hover:scale-110 ${
-                    isSelected ? 'stroke-[2.2]' : 'stroke-[1.6]'
-                  }`}
-                />
+                <CategoryIllustration type={cat.icon} />
                 <span className="text-xs">{cat.label}</span>
               </button>
             );

@@ -5,7 +5,7 @@ const Footer = () => {
   return (
     <footer className="border-t border-slate-200 bg-slate-50 mt-16 text-xs text-slate-500">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-8 mb-8">
           <div>
             <h4 className="font-semibold text-slate-800 mb-3 text-sm">Support</h4>
             <ul className="space-y-2">
@@ -35,12 +35,6 @@ const Footer = () => {
               <li><a href="#" className="hover:underline">Investors</a></li>
               <li><a href="#" className="hover:underline">Gift cards</a></li>
             </ul>
-          </div>
-          <div>
-            <h4 className="font-semibold text-slate-800 mb-3 text-sm">Capstone Project</h4>
-            <p className="text-slate-600 leading-relaxed">
-              MERN Stack Architecture developed for Full Stack Web Development Module 8.
-            </p>
           </div>
         </div>
 

@@ -8,6 +8,7 @@ import ListingDetailPage from './pages/ListingDetailPage';
 import CreateListingPage from './pages/CreateListingPage';
 import DashboardPage from './pages/DashboardPage';
 import ManageListingsPage from './pages/ManageListingsPage';
+import HostReservationsPage from './pages/HostReservationsPage';
 import FavoritesPage from './pages/FavoritesPage';
 import ProfilePage from './pages/ProfilePage';
 import EditListingPage from './pages/EditListingPage';
@@ -44,6 +45,14 @@ function App() {
             element={
               <ProtectedRoute roles={['host', 'admin']}>
                 <ManageListingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/host-reservations"
+            element={
+              <ProtectedRoute roles={['host', 'admin']}>
+                <HostReservationsPage />
               </ProtectedRoute>
             }
           />

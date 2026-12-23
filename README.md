@@ -1,115 +1,113 @@
-# Staynest  - MERN Stack Capstone Project 
+# Staynest
 
-A modern, full-featured **Accomodation Booking Platform** built with the **MERN Stack** (MongoDB, Express.js, React.js, Node.js). It provides end-to-end functionality for searching accommodations, filtering by categories, viewing detailed amenities and photos, booking stays with collision/availability detection, and managing host listings.
+Staynest is a full-stack stay-booking marketplace built with React, Express, and PostgreSQL.
 
----
-<img width="1470" height="713" alt="Screenshot 2026-11-22 at 3 02 25 PM" src="https://github.com/user-attachments/assets/b8e47f38-2eda-4625-b5db-544b02c1e23e" />
-<img width="1470" height="799" alt="Screenshot 2026-11-22 at 3 02 34 PM" src="https://github.com/user-attachments/assets/9f6dddc7-31e3-4a37-b7a6-5c2ea52c537d" />
+**USP:** Trip Fit translates a guest's natural-language trip plan into explicit needs, then re-ranks the existing search results using listing evidence and price. Unknown amenities stay unknown; the app does not invent a match or make guests repeat their destination, dates, or party size.
 
+## Highlights
 
-## 🌟 Key Features
+- Search and browse stays, check date availability, book trips, and save favourites.
+- Guest, host, and admin roles with JWT authentication and host listing management.
+- Trip Fit quick filters and natural-language matching with transparent match breakdowns.
+- Post-checkout reviews with star ratings and optional photos; each booking can be reviewed once.
+- Image uploads through Cloudinary and AI-assisted summaries of genuine written reviews.
 
-1. **User Authentication & Authorization**:
-   - Secure sign up and login with `bcryptjs` password hashing & JWT tokens.
-   - Distinct roles: Guest & Host capabilities.
-   - Protected routes in React for booking, host dashboards, and property creation.
-   - 1-click Demo Logins for both Superhost and Guest accounts.
+## Architecture
 
-2. **Property Listings**:
-   - Complete CRUD: Create, browse, update, and delete listings.
-   - Multi-photo upload support via **Multer** and direct web image URLs.
-   - Rich details: nightly price, maximum guests, bedrooms, beds, bathrooms, category, and amenities checklist.
+<!-- mermaid-checked: no \n, no em-dash/en-dash, no {} in labels, subgraphs are id["label"], arrows are -->|"label"|, all subgraphs closed by end, ids unique -->
+~~~mermaid
+flowchart TD
+    subgraph Client["Client"]
+        Browser["React and Vite SPA"]
+    end
+    subgraph Server["Application API"]
+        Api["Express REST API"]
+        Auth["JWT and upload middleware"]
+        Logic["Routes, controllers, services"]
+    end
+    subgraph Data["Data"]
+        Postgres[("PostgreSQL")]
+    end
+    subgraph External["External services"]
+        Cloudinary["Cloudinary image storage"]
+        Groq["Groq API"]
+    end
 
-3. **Search & Interactive Filters**:
-   - Real-time search by city, country, or keyword.
-   - Horizontal category filter bar with Airbnb-style icons (Beachfront, Cabins, Mansions, Amazing Pools, Countryside, Iconic Cities, Tiny Homes, Skiing, Castles, etc.).
+    Browser -->|"JSON and image requests"| Api
+    Api -->|"protected requests"| Auth
+    Auth --> Logic
+    Api --> Logic
+    Logic -->|"SQL queries"| Postgres
+    Logic -->|"image upload and delivery"| Cloudinary
+    Logic -->|"preference parsing and summaries"| Groq
+~~~
 
-4. **Booking System & Availability Engine**:
-   - Dynamic stay calculation (nights × nightly rate + cleaning fee + service fee).
-   - Real-time date availability validation preventing double bookings.
-   - Booking cancellation with immediate status updates.
+The API and database initialize on server startup. For the component-level view, see [the detailed architecture diagram](.github/modernize/assessment/engines/facts/architecture-diagram.md).
 
-5. **User Dashboard**:
-   - **Trips & Bookings**: Review all upcoming and past stays, view pricing breakdown, and cancel reservations.
-   - **Host Dashboard / My Listings**: Track active listings and reservation counts, view public pages, or remove listings.
+## Stack
 
-6. **Responsive Design**:
-   - Built with Tailwind CSS, fully responsive across mobile phones, tablets, and desktop screens.
+| Area | Technology |
+|---|---|
+| Client | React 19, Vite 8, Tailwind CSS 4 |
+| API | Node.js 20.19+, Express 4 |
+| Database | PostgreSQL, accessed with `pg` |
+| Images | Cloudinary |
+| AI | Groq Chat Completions API |
 
----
+## Run locally
 
-## 🛠️ Tech Stack
+Requirements: Node.js 20.19+, npm, PostgreSQL, and a Cloudinary account. Groq is needed for free-text Trip Fit and review summaries; quick-filter chips work without it.
 
-- **Frontend**: React 18, Vite, Tailwind CSS v4, Lucide React, React Router v6, Axios, Date-fns
-- **Backend**: Node.js, Express.js, JWT, Multer, Morgan, CORS, Dotenv
-- **Database**: MongoDB & Mongoose ODM
+1. Create a database: `createdb staynest`
+2. Configure `server/.env` from `server/.env.example` with `DATABASE_URL`, `JWT_SECRET`, `CLIENT_URL`, Cloudinary credentials, and optionally `GROQ_API_KEY`.
+3. In one terminal:
 
----
+   ```bash
+   cd server
+   npm install
+   npm run dev
+   ```
 
-## 🚀 Quick Start Guide
+4. In another terminal:
 
-### Prerequisites
-- Node.js (v18 or higher) & npm
-- MongoDB Community Server (installed locally or via MongoDB Atlas URI)
+   ```bash
+   cd client
+   npm install
+   npm run dev
+   ```
 
-### 1. Backend Setup
-```bash
-cd server
-npm install
+Open `http://localhost:5173`; the API health check is `http://localhost:5001/api/health`.
 
-# Start MongoDB service (if running locally on macOS via Homebrew)
-brew services start mongodb/brew/mongodb-community
+To import an existing MongoDB dataset, configure `MONGO_SOURCE_URI` and Cloudinary, back up the source, then run `cd server && npm run migrate:mongo`. The migration reads MongoDB and writes to PostgreSQL.
 
-# Seed database with sample luxury properties and demo accounts
-npm run seed
+## Demo data
 
-# Run backend development server (Runs on port 5001)
-npm run dev
-```
+`cd server && npm run seed` creates the demo host, guest, and Garden Villa listing. To add four fictional, clearly labeled review examples to the known demo listings only, run `cd server && npm run seed:demo-reviews`. These examples have no photos, are not verified guest feedback, and are excluded from AI review summaries. Do not seed demo content into production or real listings.
 
-### 2. Frontend Setup
-```bash
-cd ../client
-npm install
-
-# Start Vite development server (Runs on port 5173)
-npm run dev
-```
-
-Open your browser at [http://localhost:5173](http://localhost:5173).
-
----
-
-## 🔑 Demo Accounts
-
-Use these pre-seeded accounts or click the demo buttons inside the login modal:
-
-| Role | Email | Password |
+| Demo role | Email | Password |
 |---|---|---|
-| **Superhost** | `elena@example.com` | `password123` |
-| **Host** | `marcus@example.com` | `password123` |
-| **Guest** | `sarah@example.com` | `password123` |
+| Host | `host@example.com` | `password123` |
+| Guest | `guest@example.com` | `password123` |
 
----
+## Tests
 
-## 📡 API Endpoints
+```bash
+cd server && npm test
+cd client && node --test src/utils/tripFit.test.js && npm run build
+```
 
-### Auth (`/api/auth`)
-- `POST /api/auth/register` - Create new user account
-- `POST /api/auth/login` - Authenticate & obtain JWT
-- `GET /api/auth/me` - Get current user profile (Protected)
+## Interview talking points
 
-### Listings (`/api/listings`)
-- `GET /api/listings` - Get all listings (supports `?category=`, `?search=`, `?guests=`)
-- `GET /api/listings/:id` - Get single listing details
-- `POST /api/listings` - Create new property listing with images (Protected)
-- `PUT /api/listings/:id` - Update existing listing (Protected, Owner only)
-- `DELETE /api/listings/:id` - Delete listing (Protected, Owner only)
-- `GET /api/listings/user/my-listings` - Get current host's listings with booking counts (Protected)
+- **Product differentiator:** free-text trip intent becomes transparent, evidence-based ranking without restarting the search.
+- **Trust:** missing listing details are shown as unknown, not guessed; review submission requires the guest's own eligible booking and is limited to one review per booking.
+- **Engineering trade-off:** AI interprets intent and summarizes written feedback; deterministic application logic controls ranking and booking eligibility.
+- **Data boundaries:** PostgreSQL stores marketplace data, Cloudinary stores images, and AI credentials remain server-side.
 
-### Bookings (`/api/bookings`)
-- `POST /api/bookings` - Create reservation with overlap validation (Protected)
-- `GET /api/bookings/my-bookings` - Get user's trips and reservations (Protected)
-- `GET /api/bookings/host-reservations` - Get reservations made on user's listings (Protected)
-- `PUT /api/bookings/:id/cancel` - Cancel a reservation (Protected)
-- `GET /api/bookings/check-availability/:listingId` - Check date conflicts for calendar
+## Project layout
+
+- `client/src/pages` and `client/src/components`: search, listing, booking, dashboard, and review experiences.
+- `server/src/routes`, `controllers`, and `services`: REST endpoints and business logic.
+- `server/src/config/db.js`: PostgreSQL schema initialization and transactions.
+- `server/scripts`: MongoDB import and demo listing utilities.
+
+Never commit `.env` files or expose database, Cloudinary, JWT, or AI credentials in frontend variables.

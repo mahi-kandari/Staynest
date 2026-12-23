@@ -1,289 +1,269 @@
-import Listing from '../models/Listing.js';
-import Booking from '../models/Booking.js';
+import { randomUUID } from 'node:crypto';
+import { pool, withTransaction } from '../config/db.js';
+import { deleteImageByUrl, uploadImageBuffer } from '../services/imageStorage.js';
+import { serializeListing } from '../utils/serializers.js';
 
-// @desc    Get all listings with optional filter, search, and category
-// @route   GET /api/listings
-// @access  Public
+const listingSelect = `
+  SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar,
+         u.created_at AS host_created_at, u.phone AS host_phone, u.bio AS host_bio
+  FROM listings l JOIN users u ON u.id = l.host_id
+`;
+
+const isCloudinaryImage = (image) => {
+  if (typeof image !== 'string') return false;
+  try {
+    const url = new URL(image);
+    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+  } catch {
+    return false;
+  }
+};
+
+const cleanupCloudinaryImages = async (urls) => {
+  const results = await Promise.allSettled(urls.map(deleteImageByUrl));
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.error('Cloudinary image cleanup failed:', result.reason.message);
+    }
+  }
+};
+
+const parseArray = (value, label) => {
+  if (value === undefined) return undefined;
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') throw new Error(`${label} must be a list`);
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return value.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+};
+
+const uploadedImageUrls = async (files = []) => {
+  const uploaded = [];
+  try {
+    for (const file of files) {
+      uploaded.push(await uploadImageBuffer(file.buffer));
+    }
+    return uploaded.map((image) => image.url);
+  } catch (error) {
+    await cleanupCloudinaryImages(uploaded.map((image) => image.url));
+    throw error;
+  }
+};
+
 export const getListings = async (req, res) => {
   try {
     const { category, search, minPrice, maxPrice, guests, propertyType, checkIn, checkOut } = req.query;
-    let query = {};
+    const conditions = [];
+    const values = [];
+    const addValue = (value) => {
+      values.push(value);
+      return `$${values.length}`;
+    };
 
     if (category && category !== 'All') {
+      const parameter = addValue(category);
       if (category === 'Amazing Pools') {
-        query.$or = [
-          { category },
-          { amenities: { $regex: 'pool', $options: 'i' } },
-        ];
+        conditions.push(`(l.category = ${parameter} OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(l.amenities) amenity WHERE amenity ILIKE '%pool%'
+        ))`);
       } else if (category === 'Mountain Cabins') {
-        query.$or = [
-          { category },
-          { propertyType: { $in: ['Cabin', 'Cottage'] } },
-        ];
+        conditions.push(`(l.category = ${parameter} OR l.property_type IN ('Cabin', 'Cottage'))`);
       } else {
-        query.category = category;
+        conditions.push(`l.category = ${parameter}`);
       }
     }
-
-    if (propertyType) {
-      query.propertyType = propertyType;
-    }
-
-    if (guests) {
-      query.guests = { $gte: Number(guests) };
-    }
-
-    if (minPrice || maxPrice) {
-      query.price = {};
-      if (minPrice) query.price.$gte = Number(minPrice);
-      if (maxPrice) query.price.$lte = Number(maxPrice);
-    }
-
+    if (propertyType) conditions.push(`l.property_type = ${addValue(propertyType)}`);
+    if (guests) conditions.push(`l.guests >= ${addValue(Number(guests))}`);
+    if (minPrice) conditions.push(`l.price >= ${addValue(Number(minPrice))}`);
+    if (maxPrice) conditions.push(`l.price <= ${addValue(Number(maxPrice))}`);
     if (search) {
-      query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { 'location.city': { $regex: search, $options: 'i' } },
-        { 'location.country': { $regex: search, $options: 'i' } },
-        { 'location.address': { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-      ];
+      const parameter = addValue(`%${search}%`);
+      conditions.push(`(l.title ILIKE ${parameter} OR l.city ILIKE ${parameter}
+        OR l.country ILIKE ${parameter} OR l.address ILIKE ${parameter}
+        OR l.description ILIKE ${parameter})`);
     }
-
     if (checkIn && checkOut) {
-      const unavailableListingIds = await Booking.distinct('listing', {
-        status: 'confirmed',
-        checkIn: { $lt: new Date(checkOut) },
-        checkOut: { $gt: new Date(checkIn) },
-      });
-      query._id = { $nin: unavailableListingIds };
+      conditions.push(`NOT EXISTS (
+        SELECT 1 FROM bookings b WHERE b.listing_id = l.id AND b.status = 'confirmed'
+        AND b.check_in < ${addValue(new Date(checkOut))} AND b.check_out > ${addValue(new Date(checkIn))}
+      )`);
     }
 
-    const listings = await Listing.find(query)
-      .populate('host', 'name email avatar')
-      .sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      count: listings.length,
-      data: listings,
-    });
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const { rows } = await pool.query(`${listingSelect} ${where} ORDER BY l.created_at DESC`, values);
+    res.json({ success: true, count: rows.length, data: rows.map(serializeListing) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Get single listing details
-// @route   GET /api/listings/:id
-// @access  Public
 export const getListingById = async (req, res) => {
   try {
-    const listing = await Listing.findById(req.params.id).populate('host', 'name email avatar createdAt phone bio');
-
-    if (!listing) {
-      return res.status(404).json({ success: false, message: 'Listing not found' });
-    }
-
-    res.json({
-      success: true,
-      data: listing,
-    });
+    const { rows } = await pool.query(`${listingSelect} WHERE l.id = $1`, [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ success: false, message: 'Listing not found' });
+    res.json({ success: true, data: serializeListing(rows[0]) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Create new listing
-// @route   POST /api/listings
-// @access  Private (Host/Authenticated user)
 export const createListing = async (req, res) => {
+  let uploadedUrls = [];
   try {
     const {
-      title,
-      description,
-      category,
-      propertyType,
-      address,
-      city,
-      state,
-      country,
-      price,
-      guests,
-      bedrooms,
-      beds,
-      bathrooms,
-      checkInTime,
-      checkOutTime,
-      amenities,
-      images,
+      title, description, category, propertyType, address, city, state, country, price,
+      guests, bedrooms, beds, bathrooms, checkInTime, checkOutTime,
     } = req.body;
+    const amenities = parseArray(req.body.amenities, 'Amenities') ?? ['Wifi', 'Kitchen', 'Free parking'];
+    const existingImages = parseArray(req.body.images, 'Images') ?? [];
+    if (!existingImages.every(isCloudinaryImage)) {
+      return res.status(400).json({ success: false, message: 'Listing photos must be uploaded to Cloudinary' });
+    }
+    uploadedUrls = await uploadedImageUrls(req.files);
+    const images = [...existingImages, ...uploadedUrls];
 
-    let parsedAmenities = amenities;
-    if (typeof amenities === 'string') {
-      try {
-        parsedAmenities = JSON.parse(amenities);
-      } catch (e) {
-        parsedAmenities = amenities.split(',').map((item) => item.trim());
-      }
+    if (images.length < 3 || images.length > 6) {
+      await cleanupCloudinaryImages(uploadedUrls);
+      return res.status(400).json({ success: false, message: 'Please provide between 3 and 6 images for your property' });
+    }
+    if (!title || !description || !city || !country || !Number.isFinite(Number(price)) || Number(price) <= 0) {
+      await cleanupCloudinaryImages(uploadedUrls);
+      return res.status(400).json({ success: false, message: 'Please provide valid listing details and price' });
     }
 
-    let imageList = [];
-    if (images) {
-      if (Array.isArray(images)) {
-        imageList = images;
-      } else if (typeof images === 'string') {
-        imageList = [images];
-      }
-    }
-
-    // Handle files uploaded through multer if available
-    if (req.files && req.files.length > 0) {
-      const uploadedPaths = req.files.map((file) => `/uploads/${file.filename}`);
-      imageList = [...imageList, ...uploadedPaths];
-    }
-
-    if (imageList.length < 3 || imageList.length > 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide between 3 and 6 images for your property',
-      });
-    }
-
-    const listing = await Listing.create({
-      title,
-      description,
-      category: category || 'Trending',
-      propertyType: propertyType || 'Entire place',
-      location: {
-        address: address || '',
-        city,
-        state: state || '',
-        country,
-      },
-      price: Number(price),
-      cleaningFee: 200,
-      serviceFee: 300,
-      checkInTime: checkInTime || '14:00',
-      checkOutTime: checkOutTime || '11:00',
-      guests: Number(guests) || 1,
-      bedrooms: Number(bedrooms) || 1,
-      beds: Number(beds) || 1,
-      bathrooms: Number(bathrooms) || 1,
-      amenities: parsedAmenities || ['Wifi', 'Kitchen', 'Free parking'],
-      images: imageList,
-      host: req.user._id,
-    });
-
-    res.status(201).json({
-      success: true,
-      data: listing,
-    });
+    const { rows } = await pool.query(
+      `INSERT INTO listings (
+        id, title, description, category, property_type, address, city, state, country,
+        price, cleaning_fee, service_fee, check_in_time, check_out_time, guests,
+        bedrooms, beds, bathrooms, amenities, images, host_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      RETURNING *`,
+      [
+        randomUUID(), title.trim(), description, category || 'Trending', propertyType || 'Entire place',
+        address || '', city.trim(), state || '', country.trim(), Number(price),
+        checkInTime || '14:00', checkOutTime || '11:00', Number(guests) || 1,
+        Number(bedrooms) || 1, Number(beds) || 1, Number(bathrooms) || 1,
+        JSON.stringify(amenities), JSON.stringify(images), req.user.id,
+      ]
+    );
+    const { rows: hydrated } = await pool.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
+    res.status(201).json({ success: true, data: serializeListing(hydrated[0]) });
   } catch (error) {
+    await cleanupCloudinaryImages(uploadedUrls);
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Update listing
-// @route   PUT /api/listings/:id
-// @access  Private (Owner only)
 export const updateListing = async (req, res) => {
+  let uploadedUrls = [];
   try {
-    let listing = await Listing.findById(req.params.id);
-
-    if (!listing) {
-      return res.status(404).json({ success: false, message: 'Listing not found' });
-    }
-
-    // Verify ownership
-    if (listing.host.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    const { rows: existingRows } = await pool.query('SELECT * FROM listings WHERE id = $1', [req.params.id]);
+    const listing = existingRows[0];
+    if (!listing) return res.status(404).json({ success: false, message: 'Listing not found' });
+    if (listing.host_id !== req.user.id && req.user.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'Not authorized to update this listing' });
     }
 
-    const updateData = { ...req.body };
-
-    if (req.body.address || req.body.city || req.body.state || req.body.country) {
-      updateData.location = {
-        address: req.body.address !== undefined ? req.body.address : listing.location.address,
-        city: req.body.city || listing.location.city,
-        state: req.body.state !== undefined ? req.body.state : listing.location.state,
-        country: req.body.country || listing.location.country,
-      };
+    const requestedImages = parseArray(req.body.images, 'Images') ?? listing.images;
+    if (!requestedImages.every(isCloudinaryImage)) {
+      return res.status(400).json({ success: false, message: 'Listing photos must be stored in Cloudinary' });
     }
-
-    if (req.files && req.files.length > 0) {
-      const uploadedPaths = req.files.map((file) => `/uploads/${file.filename}`);
-      updateData.images = [...(updateData.images || listing.images), ...uploadedPaths];
-    }
-    if (typeof updateData.images === 'string') {
-      updateData.images = [updateData.images];
-    }
-    if (updateData.images && (updateData.images.length < 3 || updateData.images.length > 6)) {
+    uploadedUrls = await uploadedImageUrls(req.files);
+    const images = [...requestedImages, ...uploadedUrls];
+    if (images.length < 3 || images.length > 6) {
+      await cleanupCloudinaryImages(uploadedUrls);
       return res.status(400).json({ success: false, message: 'A listing must have between 3 and 6 images' });
     }
 
-    listing = await Listing.findByIdAndUpdate(req.params.id, updateData, {
-      new: true,
-      runValidators: true,
-    });
-
-    res.json({
-      success: true,
-      data: listing,
-    });
+    const fields = {
+      title: ['title', (value) => value],
+      description: ['description', (value) => value],
+      category: ['category', (value) => value],
+      propertyType: ['property_type', (value) => value],
+      address: ['address', (value) => value],
+      city: ['city', (value) => value],
+      state: ['state', (value) => value],
+      country: ['country', (value) => value],
+      price: ['price', Number],
+      guests: ['guests', Number],
+      bedrooms: ['bedrooms', Number],
+      beds: ['beds', Number],
+      bathrooms: ['bathrooms', Number],
+      checkInTime: ['check_in_time', (value) => value],
+      checkOutTime: ['check_out_time', (value) => value],
+      cleaningFee: ['cleaning_fee', Number],
+      serviceFee: ['service_fee', Number],
+    };
+    const updates = [];
+    const values = [];
+    for (const [key, [column, convert]] of Object.entries(fields)) {
+      if (req.body[key] !== undefined) {
+        values.push(convert(req.body[key]));
+        updates.push(`${column} = $${values.length}`);
+      }
+    }
+    const amenities = parseArray(req.body.amenities, 'Amenities');
+    if (amenities !== undefined) {
+      values.push(JSON.stringify(amenities));
+      updates.push(`amenities = $${values.length}::jsonb`);
+    }
+    values.push(JSON.stringify(images));
+    updates.push(`images = $${values.length}::jsonb`);
+    updates.push('updated_at = NOW()');
+    values.push(req.params.id);
+    const { rows } = await pool.query(
+      `UPDATE listings SET ${updates.join(', ')} WHERE id = $${values.length} RETURNING id`,
+      values
+    );
+    const { rows: updated } = await pool.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
+    const removedImages = (listing.images ?? []).filter((url) => !images.includes(url));
+    await cleanupCloudinaryImages(removedImages);
+    res.json({ success: true, data: serializeListing(updated[0]) });
   } catch (error) {
+    await cleanupCloudinaryImages(uploadedUrls);
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Delete listing
-// @route   DELETE /api/listings/:id
-// @access  Private (Owner only)
 export const deleteListing = async (req, res) => {
   try {
-    const listing = await Listing.findById(req.params.id);
-
-    if (!listing) {
-      return res.status(404).json({ success: false, message: 'Listing not found' });
-    }
-
-    if (listing.host.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    const { rows } = await pool.query('SELECT id, host_id, images FROM listings WHERE id = $1', [req.params.id]);
+    const listing = rows[0];
+    if (!listing) return res.status(404).json({ success: false, message: 'Listing not found' });
+    if (listing.host_id !== req.user.id && req.user.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'Not authorized to delete this listing' });
     }
-
-    // Remove any bookings for this listing or cancel them
-    await Booking.updateMany({ listing: listing._id }, { status: 'cancelled' });
-    await listing.deleteOne();
-
-    res.json({
-      success: true,
-      message: 'Listing removed successfully',
+    await withTransaction(async (client) => {
+      await client.query("UPDATE bookings SET status = 'cancelled', updated_at = NOW() WHERE listing_id = $1", [listing.id]);
+      await client.query('DELETE FROM listings WHERE id = $1', [listing.id]);
     });
+    await cleanupCloudinaryImages(listing.images ?? []);
+    res.json({ success: true, message: 'Listing removed successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Get current user's hosted listings
-// @route   GET /api/listings/user/my-listings
-// @access  Private
 export const getMyListings = async (req, res) => {
   try {
-    const listings = await Listing.find({ host: req.user._id }).sort({ createdAt: -1 });
-
-    // Fetch booking counts for each listing
-    const listingsWithStats = await Promise.all(
-      listings.map(async (l) => {
-        const bookingsCount = await Booking.countDocuments({ listing: l._id, status: 'confirmed' });
-        return {
-          ...l.toObject(),
-          bookingsCount,
-        };
-      })
+    const { rows } = await pool.query(
+      `SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar,
+              u.created_at AS host_created_at, u.phone AS host_phone, u.bio AS host_bio,
+              booking_stats.bookings_count
+       FROM listings l JOIN users u ON u.id = l.host_id
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS bookings_count FROM bookings b
+         WHERE b.listing_id = l.id
+           AND b.status = 'confirmed'
+           AND b.check_out > NOW()
+       ) booking_stats ON TRUE
+       WHERE l.host_id = $1 ORDER BY l.created_at DESC`,
+      [req.user.id]
     );
-
-    res.json({
-      success: true,
-      data: listingsWithStats,
-    });
+    res.json({ success: true, data: rows.map(serializeListing) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

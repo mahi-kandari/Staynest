@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import api from '../api/axios';
 import CategoryFilter from '../components/listings/CategoryFilter';
 import ListingCard from '../components/listings/ListingCard';
+import TripFitFinder from '../components/listings/TripFitFinder';
 import { useSearch } from '../context/SearchContext';
 import { Search, SearchX, MapPin, CalendarDays, Users, RotateCcw } from 'lucide-react';
+import { scoreTripNeeds } from '../utils/tripFit';
 
 const POPULAR_DESTINATIONS = [
   'Jaipur', 'Candolim', 'Mumbai', 'Manali', 'Udaipur', 'Alleppey',
@@ -30,12 +32,15 @@ const HomePage = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showGuestPicker, setShowGuestPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [tripNeeds, setTripNeeds] = useState(null);
+  const hasSearched = Boolean(searchTerm);
   const [datePickerTarget, setDatePickerTarget] = useState('checkIn');
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const searchFormRef = useRef(null);
+  const tripFitRef = useRef(null);
   const [guestCounts, setGuestCounts] = useState({ adults: 1, children: 0, infants: 0, pets: 0 });
 
   useEffect(() => {
@@ -167,28 +172,41 @@ const HomePage = () => {
   })();
 
   const todayValue = new Date().toISOString().slice(0, 10);
+  const rankedListings = useMemo(() => {
+    if (!tripNeeds || (!tripNeeds.requirements?.length && !tripNeeds.budgetPerNight)) return listings;
+    const originalOrder = new Map(listings.map((listing, index) => [listing._id, index]));
+    return [...listings].sort((left, right) => {
+      const leftFit = scoreTripNeeds(left, tripNeeds);
+      const rightFit = scoreTripNeeds(right, tripNeeds);
+      return rightFit.matchedCount - leftFit.matchedCount
+        || rightFit.score - leftFit.score
+        || originalOrder.get(left._id) - originalOrder.get(right._id);
+    });
+  }, [listings, tripNeeds]);
 
   return (
     <div>
-      <section
-        className="relative flex min-h-[430px] items-center justify-center overflow-hidden bg-cover bg-center px-4 pb-24 pt-16 sm:min-h-[500px]"
-        style={{ backgroundImage: "url('/home-hero.png')" }}
-      >
-        <div className="absolute inset-0 bg-slate-950/20" />
-        <div className="relative z-10 w-full max-w-4xl text-center">
-          <h1 className="mb-8 text-4xl font-extrabold tracking-tight text-white drop-shadow-lg sm:text-6xl">
-            Stay Somewhere Extraordinary Today.
-          </h1>
-        </div>
-        <div className="absolute bottom-0 left-0 right-0 h-16 bg-white [clip-path:ellipse(75%_55%_at_50%_100%)]" />
-      </section>
+      {!hasSearched && (
+        <section
+          className="relative flex min-h-[430px] items-center justify-center overflow-hidden bg-cover bg-center px-4 pb-24 pt-16 sm:min-h-[500px]"
+          style={{ backgroundImage: "url('/home-hero.png')" }}
+        >
+          <div className="absolute inset-0 bg-slate-950/20" />
+          <div className="relative z-10 w-full max-w-4xl text-center">
+            <h1 className="mb-8 text-4xl font-extrabold tracking-tight text-white drop-shadow-lg sm:text-6xl">
+              Stay Somewhere Extraordinary Today.
+            </h1>
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-16 bg-white [clip-path:ellipse(75%_55%_at_50%_100%)]" />
+        </section>
+      )}
 
       {/* Main Content Area */}
-      <main className="relative z-20 mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+      <main className={`relative z-20 mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8 ${hasSearched ? 'pt-6' : ''}`}>
         <form
           ref={searchFormRef}
           onSubmit={handleSearch}
-          className="relative -mt-16 mb-7 rounded-full border border-slate-200 bg-slate-100 p-2 shadow-xl shadow-slate-900/15"
+          className={`relative ${hasSearched ? '' : '-mt-16'} mb-7 rounded-3xl border border-slate-200 bg-slate-100 p-2 shadow-xl shadow-slate-900/15 md:rounded-full`}
         >
           <div
             aria-hidden="true"
@@ -300,7 +318,7 @@ const HomePage = () => {
             </button>
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 md:w-auto md:justify-self-start md:mr-3"
+              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 md:mr-3 md:w-auto md:justify-self-start md:rounded-full"
             >
               <Search className="w-4 h-4" />
               Search
@@ -406,6 +424,15 @@ const HomePage = () => {
           {searchError && <p className="px-4 pt-2 text-xs font-medium text-rose-500">{searchError}</p>}
         </form>
 
+        <button
+          type="button"
+          onClick={() => tripFitRef.current?.openEditor()}
+          className="-mt-4 mb-5 inline-flex items-center gap-1.5 px-2 py-1 text-sm font-semibold text-slate-700 transition hover:text-rose-600"
+        >
+          <span aria-hidden="true">✨</span>
+          <span>Not sure? Describe your trip</span>
+        </button>
+
         {/* Horizontal Category Carousel */}
         <CategoryFilter />
 
@@ -423,6 +450,8 @@ const HomePage = () => {
             </button>
           </div>
         )}
+
+        <TripFitFinder ref={tripFitRef} onNeedsChange={setTripNeeds} />
 
         {/* Loading Skeleton */}
         {loading ? (
@@ -464,8 +493,8 @@ const HomePage = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-8">
-            {listings.map((listing) => (
-              <ListingCard key={listing._id} listing={listing} />
+            {rankedListings.map((listing) => (
+              <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} />
             ))}
           </div>
         )}
