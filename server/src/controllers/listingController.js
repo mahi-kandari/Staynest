@@ -19,11 +19,17 @@ const isCloudinaryImage = (image) => {
   }
 };
 
-const cleanupCloudinaryImages = async (urls) => {
-  const results = await Promise.allSettled(urls.map(deleteImageByUrl));
+const listingImageFolder = (listingId) => `staynest/listings/${listingId}`;
+
+const cleanupCloudinaryImages = async (urls, expectedFolder) => {
+  const results = await Promise.allSettled(
+    urls.map((url) => deleteImageByUrl(url, expectedFolder))
+  );
   for (const result of results) {
     if (result.status === 'rejected') {
       console.error('Cloudinary image cleanup failed:', result.reason.message);
+    } else if (result.value === false) {
+      console.warn('Skipped Cloudinary image cleanup for an asset outside the listing-owned folder.');
     }
   }
 };
@@ -40,15 +46,15 @@ const parseArray = (value, label) => {
   }
 };
 
-const uploadedImageUrls = async (files = []) => {
+const uploadedImageUrls = async (files = [], folder) => {
   const uploaded = [];
   try {
     for (const file of files) {
-      uploaded.push(await uploadImageBuffer(file.buffer));
+      uploaded.push(await uploadImageBuffer(file.buffer, folder));
     }
     return uploaded.map((image) => image.url);
   } catch (error) {
-    await cleanupCloudinaryImages(uploaded.map((image) => image.url));
+    await cleanupCloudinaryImages(uploaded.map((image) => image.url), folder);
     throw error;
   }
 };
@@ -112,25 +118,30 @@ export const getListingById = async (req, res) => {
 
 export const createListing = async (req, res) => {
   let uploadedUrls = [];
+  const listingId = randomUUID();
+  const imageFolder = listingImageFolder(listingId);
   try {
     const {
       title, description, category, propertyType, address, city, state, country, price,
       guests, bedrooms, beds, bathrooms, checkInTime, checkOutTime,
     } = req.body;
     const amenities = parseArray(req.body.amenities, 'Amenities') ?? ['Wifi', 'Kitchen', 'Free parking'];
-    const existingImages = parseArray(req.body.images, 'Images') ?? [];
-    if (!existingImages.every(isCloudinaryImage)) {
-      return res.status(400).json({ success: false, message: 'Listing photos must be uploaded to Cloudinary' });
+    const submittedImages = parseArray(req.body.images, 'Images') ?? [];
+    if (!Array.isArray(submittedImages) || submittedImages.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Upload listing photos as files; existing image URLs cannot be attached to a new listing.',
+      });
     }
-    uploadedUrls = await uploadedImageUrls(req.files);
-    const images = [...existingImages, ...uploadedUrls];
+    uploadedUrls = await uploadedImageUrls(req.files, imageFolder);
+    const images = uploadedUrls;
 
     if (images.length < 3 || images.length > 6) {
-      await cleanupCloudinaryImages(uploadedUrls);
+      await cleanupCloudinaryImages(uploadedUrls, imageFolder);
       return res.status(400).json({ success: false, message: 'Please provide between 3 and 6 images for your property' });
     }
     if (!title || !description || !city || !country || !Number.isFinite(Number(price)) || Number(price) <= 0) {
-      await cleanupCloudinaryImages(uploadedUrls);
+      await cleanupCloudinaryImages(uploadedUrls, imageFolder);
       return res.status(400).json({ success: false, message: 'Please provide valid listing details and price' });
     }
 
@@ -142,7 +153,7 @@ export const createListing = async (req, res) => {
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19)
       RETURNING *`,
       [
-        randomUUID(), title.trim(), description, category || 'Trending', propertyType || 'Entire place',
+        listingId, title.trim(), description, category || 'Trending', propertyType || 'Entire place',
         address || '', city.trim(), state || '', country.trim(), Number(price),
         checkInTime || '14:00', checkOutTime || '11:00', Number(guests) || 1,
         Number(bedrooms) || 1, Number(beds) || 1, Number(bathrooms) || 1,
@@ -152,7 +163,7 @@ export const createListing = async (req, res) => {
     const { rows: hydrated } = await pool.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
     res.status(201).json({ success: true, data: serializeListing(hydrated[0]) });
   } catch (error) {
-    await cleanupCloudinaryImages(uploadedUrls);
+    await cleanupCloudinaryImages(uploadedUrls, imageFolder);
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -167,14 +178,24 @@ export const updateListing = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Not authorized to update this listing' });
     }
 
-    const requestedImages = parseArray(req.body.images, 'Images') ?? listing.images;
-    if (!requestedImages.every(isCloudinaryImage)) {
-      return res.status(400).json({ success: false, message: 'Listing photos must be stored in Cloudinary' });
+    const currentImages = Array.isArray(listing.images) ? listing.images : [];
+    const requestedImages = parseArray(req.body.images, 'Images') ?? currentImages;
+    if (
+      !Array.isArray(requestedImages)
+      || !requestedImages.every((image) => (
+        isCloudinaryImage(image) && currentImages.includes(image)
+      ))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only photos already attached to this listing can be retained; upload new photos as files.',
+      });
     }
-    uploadedUrls = await uploadedImageUrls(req.files);
+    const imageFolder = listingImageFolder(listing.id);
+    uploadedUrls = await uploadedImageUrls(req.files, imageFolder);
     const images = [...requestedImages, ...uploadedUrls];
     if (images.length < 3 || images.length > 6) {
-      await cleanupCloudinaryImages(uploadedUrls);
+      await cleanupCloudinaryImages(uploadedUrls, imageFolder);
       return res.status(400).json({ success: false, message: 'A listing must have between 3 and 6 images' });
     }
 
@@ -220,10 +241,10 @@ export const updateListing = async (req, res) => {
     );
     const { rows: updated } = await pool.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
     const removedImages = (listing.images ?? []).filter((url) => !images.includes(url));
-    await cleanupCloudinaryImages(removedImages);
+    await cleanupCloudinaryImages(removedImages, imageFolder);
     res.json({ success: true, data: serializeListing(updated[0]) });
   } catch (error) {
-    await cleanupCloudinaryImages(uploadedUrls);
+    await cleanupCloudinaryImages(uploadedUrls, listingImageFolder(req.params.id));
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -240,7 +261,7 @@ export const deleteListing = async (req, res) => {
       await client.query("UPDATE bookings SET status = 'cancelled', updated_at = NOW() WHERE listing_id = $1", [listing.id]);
       await client.query('DELETE FROM listings WHERE id = $1', [listing.id]);
     });
-    await cleanupCloudinaryImages(listing.images ?? []);
+    await cleanupCloudinaryImages(listing.images ?? [], listingImageFolder(listing.id));
     res.json({ success: true, message: 'Listing removed successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

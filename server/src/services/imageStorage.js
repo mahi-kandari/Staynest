@@ -32,10 +32,32 @@ export const uploadImageBuffer = (buffer, folder = 'staynest/listings') => {
   });
 };
 
-export const deleteImageByUrl = async (url) => {
-  if (!configured || !url?.includes('res.cloudinary.com')) return;
-  const match = url.match(/\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z0-9]+$/);
-  if (match) await cloudinary.uploader.destroy(match[1], { resource_type: 'image' });
+export const getOwnedCloudinaryPublicId = (url, expectedFolder) => {
+  if (typeof url !== 'string' || typeof expectedFolder !== 'string' || !expectedFolder) return null;
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'res.cloudinary.com') return null;
+    const uploadPath = parsedUrl.pathname.split('/upload/')[1];
+    if (!uploadPath) return null;
+
+    const publicIdWithVersion = uploadPath.replace(/^v\d+\//, '');
+    const lastSlash = publicIdWithVersion.lastIndexOf('/');
+    const lastDot = publicIdWithVersion.lastIndexOf('.');
+    const publicId = lastDot > lastSlash
+      ? publicIdWithVersion.slice(0, lastDot)
+      : publicIdWithVersion;
+    return publicId.startsWith(`${expectedFolder}/`) ? publicId : null;
+  } catch {
+    return null;
+  }
+};
+
+export const deleteImageByUrl = async (url, expectedFolder) => {
+  if (!configured) return false;
+  const publicId = getOwnedCloudinaryPublicId(url, expectedFolder);
+  if (!publicId) return false;
+  await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
+  return true;
 };
 
 export const uploadLocalImage = async (filePath, publicId) => {

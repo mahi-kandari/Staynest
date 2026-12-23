@@ -45,10 +45,14 @@ const reviewEligibilityError = (booking) => {
 };
 
 const cleanupUploadedPhotos = async (urls) => {
-  const results = await Promise.allSettled(urls.map(deleteImageByUrl));
+  const results = await Promise.allSettled(
+    urls.map((url) => deleteImageByUrl(url, 'staynest/reviews'))
+  );
   for (const result of results) {
     if (result.status === 'rejected') {
       console.error('Cloudinary review-photo cleanup failed:', result.reason.message);
+    } else if (result.value === false) {
+      console.warn('Skipped Cloudinary review-photo cleanup outside the review-owned folder.');
     }
   }
 };

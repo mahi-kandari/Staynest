@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import pg from 'pg';
+import { getPostgresSslConfig } from './postgresSsl.js';
 
 const { Pool } = pg;
 
@@ -9,7 +10,7 @@ if (!process.env.DATABASE_URL) {
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined,
+  ssl: getPostgresSslConfig(),
 });
 
 export const initializeDatabase = async () => {
