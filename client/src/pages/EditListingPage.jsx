@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axios';
 import { COMMON_AMENITIES } from '../utils/amenities';
+import LocationPicker from '../components/listings/LocationPicker';
+import { isValidCoordinatePair } from '../utils/locationPicker';
 
 const EditListingPage = () => {
   const { id } = useParams();
@@ -26,11 +28,14 @@ const EditListingPage = () => {
           beds: listing.beds,
           bathrooms: listing.bathrooms,
           address: listing.location?.address || '',
+          latitude: listing.latitude ?? '',
+          longitude: listing.longitude ?? '',
           city: listing.location?.city || '',
           state: listing.location?.state || '',
           country: listing.location?.country || '',
           checkInTime: listing.checkInTime || '14:00',
           checkOutTime: listing.checkOutTime || '11:00',
+          houseRules: listing.houseRules || '',
         });
         setAmenities(listing.amenities || []);
         setImages(listing.images || []);
@@ -50,6 +55,10 @@ const EditListingPage = () => {
 
   const saveChanges = async (event) => {
     event.preventDefault();
+    if (!isValidCoordinatePair(form.latitude, form.longitude)) {
+      setStatus('Pin your place on the map so guests can find the area.');
+      return;
+    }
     if (images.length + newFiles.length < 3 || images.length + newFiles.length > 6) {
       setStatus('A listing must have between 3 and 6 photos.');
       return;
@@ -94,9 +103,26 @@ const EditListingPage = () => {
             </label>
           ))}
         </div>
+        <section>
+          <h2 className="mb-1 text-sm font-bold text-slate-800">Location pin</h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Search your address or drag the pin to your exact spot. Guests only see the approximate area until they book.
+            {isValidCoordinatePair(form.latitude, form.longitude) ? '' : ' This listing has no pin yet — please add one.'}
+          </p>
+          <LocationPicker
+            latitude={form.latitude}
+            longitude={form.longitude}
+            onPin={(patch) => setForm((current) => ({ ...current, ...patch }))}
+          />
+        </section>
         <label className="block text-sm font-semibold text-slate-700">
           Description
           <textarea name="description" rows="5" value={form.description} onChange={updateField} required className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 font-normal outline-none focus:border-rose-500" />
+        </label>
+        <label className="block text-sm font-semibold text-slate-700">
+          House rules
+          <textarea name="houseRules" rows="4" maxLength={4000} value={form.houseRules} onChange={updateField} placeholder="No smoking inside. No parties or events. Quiet hours after 10 pm." className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 font-normal outline-none focus:border-rose-500" />
+          <span className="mt-1 block text-xs font-normal text-slate-500">Shown to guests in &ldquo;Things to know&rdquo; on your listing page.</span>
         </label>
         <section>
           <h2 className="mb-1 text-sm font-bold text-slate-800">Amenities and accessibility</h2>

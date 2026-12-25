@@ -5,16 +5,14 @@ import { useAuth } from '../context/AuthContext';
 import {
   Calendar,
   MapPin,
-  Clock,
-  CheckCircle,
-  XCircle,
-  ChevronRight,
-  Sparkles,
   Luggage,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { formatINR } from '../utils/currency';
 import ReviewSubmissionForm from '../components/listings/ReviewSubmissionForm';
+import { STATUS_PILLS, bookingDisplayStatus, canCheckIn } from '../utils/bookingStatus';
+import SafeImage from '../components/common/SafeImage';
+import WelcomeModal from '../components/bookings/WelcomeModal';
 
 const DashboardPage = () => {
   const { user } = useAuth();
@@ -24,6 +22,9 @@ const DashboardPage = () => {
   const [cancelLoadingId, setCancelLoadingId] = useState(null);
   const [reviewOpenId, setReviewOpenId] = useState(null);
   const [reviewSubmittedIds, setReviewSubmittedIds] = useState([]);
+  const [checkInLoadingId, setCheckInLoadingId] = useState(null);
+  const [toast, setToast] = useState('');
+  const [welcomeBooking, setWelcomeBooking] = useState(null);
 
   const fetchBookings = async () => {
     setLoading(true);
@@ -53,31 +54,58 @@ const DashboardPage = () => {
       const { data } = await api.put(`/bookings/${bookingId}/cancel`);
       if (data.success) {
         setBookings((prev) =>
-          prev.map((b) => (b._id === bookingId ? { ...b, status: 'cancelled' } : b))
+          prev.map((b) => (b._id === bookingId ? { ...b, status: 'cancelled', displayStatus: 'cancelled' } : b))
         );
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to cancel booking');
+      setToast(err.response?.data?.message || 'Failed to cancel booking');
     } finally {
       setCancelLoadingId(null);
     }
   };
 
+  const handleCheckIn = async (bookingId) => {
+    setCheckInLoadingId(bookingId);
+    setToast('');
+    try {
+      const { data } = await api.post(`/bookings/${bookingId}/check-in`);
+      if (data.success) {
+        setBookings((prev) => prev.map((b) => (b._id === bookingId ? data.data : b)));
+        setWelcomeBooking(data.data);
+      }
+    } catch (err) {
+      setToast(err.response?.data?.message || 'Could not check in right now.');
+    } finally {
+      setCheckInLoadingId(null);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      {toast && (
+        <div role="status" className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+          {toast}
+        </div>
+      )}
+      {welcomeBooking && (
+        <WelcomeModal
+          booking={welcomeBooking}
+          userName={user?.name}
+          onClose={() => setWelcomeBooking(null)}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-8 border-b border-slate-200 gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Trips & Bookings</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="mt-1.5 text-sm text-slate-700">
             Manage your upcoming getaways, past itineraries, and reservation statuses.
           </p>
         </div>
         <Link
           to="/"
-          className="inline-flex items-center space-x-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-xs font-semibold shadow-sm transition"
+          className="inline-flex h-10 items-center gap-2 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-sm font-semibold shadow-sm transition"
         >
-          <Sparkles className="w-3.5 h-3.5" />
           <span>Explore more stays</span>
         </Link>
       </div>
@@ -89,86 +117,88 @@ const DashboardPage = () => {
           ))}
         </div>
       ) : error ? (
-        <div className="py-16 text-center text-rose-500 font-medium">{error}</div>
+        <div className="py-16 text-center text-sm text-rose-600 font-medium">{error}</div>
       ) : bookings.length === 0 ? (
         <div className="py-24 text-center max-w-md mx-auto">
           <div className="w-16 h-16 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-4">
             <Luggage className="w-8 h-8" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900 mb-2">No trips booked... yet!</h3>
-          <p className="text-sm text-slate-500 mb-6">
+          <h3 className="text-lg font-semibold text-slate-900 mb-2">No trips booked... yet!</h3>
+          <p className="mb-6 text-sm text-slate-700">
             Time to dust off your bags and start planning your next great adventure.
           </p>
           <Link
             to="/"
-            className="px-6 py-3 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl font-semibold shadow-md shadow-rose-200 text-sm transition"
+            className="inline-flex h-10 items-center px-4 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl font-semibold shadow-md shadow-rose-200 text-sm transition"
           >
             Start searching
           </Link>
         </div>
       ) : (
-        <div className="mt-8 space-y-6">
+        <div className="mt-8 space-y-5">
           {bookings.map((booking) => {
             const listing = booking.listing;
             if (!listing) return null;
 
-            const isCancelled = booking.status === 'cancelled';
-            const isCompleted = booking.isCompleted;
+            const displayStatus = bookingDisplayStatus(booking);
+            const isCancelled = displayStatus === 'cancelled';
+            const isCompleted = displayStatus === 'completed';
+            const isCheckedIn = displayStatus === 'checked_in';
+            // Reviews require a recorded check-in: a confirmed stay
+            // past checkout without check-in is a no-show, not a
+            // reviewable completed stay.
+            const canReview = isCompleted
+              && ['checked_in', 'completed'].includes(booking.status);
+            const pill = STATUS_PILLS[displayStatus] || STATUS_PILLS.confirmed;
             const checkInFormatted = format(new Date(booking.checkIn), 'MMM d, yyyy · h:mm a');
             const checkOutFormatted = format(new Date(booking.checkOut), 'MMM d, yyyy · h:mm a');
 
             return (
               <div
                 key={booking._id}
-                className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:flex-wrap items-center gap-6 transition ${
+                className={`bg-white border rounded-3xl p-5 shadow-sm flex flex-col md:flex-row md:flex-wrap items-center gap-5 transition ${
                   isCancelled ? 'border-slate-200 opacity-65 bg-slate-50/50' : 'border-slate-200 hover:shadow-md'
                 }`}
               >
                 {/* Image */}
-                <div className="w-full md:w-56 h-44 rounded-2xl overflow-hidden shrink-0">
-                  <img
-                    src={listing.images?.[0] || 'https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?w=800'}
+                <div className="w-full md:w-52 h-40 rounded-2xl overflow-hidden shrink-0">
+                  <SafeImage
+                    src={listing.images?.[0]}
                     alt={listing.title}
                     className="w-full h-full object-cover"
                   />
                 </div>
 
                 {/* Details */}
-                <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex items-center space-x-2">
                     <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        isCancelled
-                          ? 'bg-slate-200 text-slate-700'
-                          : isCompleted
-                            ? 'bg-sky-100 text-sky-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                      }`}
+                      className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${pill.className}`}
                     >
-                      {isCancelled ? 'Cancelled' : isCompleted ? 'Completed' : 'Confirmed'}
+                      {pill.label}
                     </span>
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs font-medium text-slate-700">
                       ID: {booking._id.slice(-6).toUpperCase()}
                     </span>
                   </div>
 
                   <Link
                     to={`/listings/${listing._id}`}
-                    className="text-lg font-bold text-slate-900 hover:underline block truncate"
+                    className="block truncate text-lg font-semibold leading-snug text-slate-900 hover:underline"
                   >
                     {listing.title}
                   </Link>
 
-                  <div className="flex items-center space-x-1 text-xs text-slate-500">
-                    <MapPin className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-1.5 text-sm text-slate-700">
+                    <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
                     <span>
                       {listing.location?.city}, {listing.location?.country}
                     </span>
                   </div>
 
-                  <div className="flex items-center space-x-4 text-xs font-medium text-slate-700 pt-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-sm font-medium text-slate-800">
                     <div className="flex items-center space-x-1">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <Calendar aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-600" />
                       <span>
                         {checkInFormatted} – {checkOutFormatted}
                       </span>
@@ -179,59 +209,89 @@ const DashboardPage = () => {
                     <span>{booking.guestsCount} guest(s)</span>
                   </div>
 
-                  <div className="pt-2 text-sm font-bold text-slate-900">
-                    Paid: {formatINR(booking.totalPrice)}{' '}
-                    <span className="text-xs font-normal text-slate-500">
+                  {isCheckedIn && (
+                    <p className="pt-1 text-sm font-semibold text-rose-700">
+                      Checked in ✓ · Currently staying until {format(new Date(booking.checkOut), 'MMM d, yyyy')}
+                    </p>
+                  )}
+                  <div className="pt-1.5 text-sm font-bold text-slate-900">
+                    Total: {formatINR(booking.totalPrice)}{' '}
+                    <span className="text-sm font-normal text-slate-700">
                       ({formatINR(booking.nightlyPrice)}/night + fees)
+                    </span>{' '}
+                    <span className="text-sm font-normal text-slate-500">
+                      {booking.paymentStatus === 'paid'
+                        ? '· Paid'
+                        : '· Payment pending — you have not been charged yet'}
                     </span>
                   </div>
                 </div>
 
                 {/* Action Buttons */}
-                <div className="w-full md:w-auto flex flex-row md:flex-col gap-2 shrink-0">
+                <div className="flex w-full shrink-0 flex-col gap-2.5 sm:flex-row lg:w-44 lg:flex-col">
                   <Link
                     to={`/listings/${listing._id}`}
-                    className="flex-1 md:flex-initial text-center px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
+                    className="flex h-10 flex-1 items-center justify-center rounded-xl bg-slate-100 px-3 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-200 lg:w-full lg:flex-none"
                   >
                     View Property
                   </Link>
-                  {isCompleted && !isCancelled && (
-                    booking.hasReview || reviewSubmittedIds.includes(booking._id) ? (
-                      <span className="px-4 py-2 text-center text-xs font-semibold text-emerald-700">
-                        Review submitted
+                  {canReview && !isCancelled && (
+                    (booking.hasReview && booking.hasHostReview)
+                      || reviewSubmittedIds.includes(booking._id) ? (
+                      <span className="flex h-10 items-center justify-center px-3 text-center text-sm font-semibold text-emerald-700">
+                        Reviews submitted
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setReviewOpenId((current) => current === booking._id ? null : booking._id)}
-                        className="flex-1 md:flex-initial px-4 py-2 border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-xl text-xs font-semibold transition"
+                        className="flex h-10 flex-1 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-3 text-center text-sm font-semibold text-amber-900 transition hover:bg-amber-100 lg:w-full lg:flex-none"
                       >
-                        Write a review
+                        {booking.hasReview ? 'Review your host' : 'Review your stay & host'}
                       </button>
                     )
                   )}
-                  {!isCancelled && !isCompleted && (
+                  {canCheckIn(booking) && (
+                    <>
+                    <button
+                      type="button"
+                      onClick={() => handleCheckIn(booking._id)}
+                      disabled={checkInLoadingId === booking._id}
+                      className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-xl bg-rose-500 px-3 text-center text-sm font-semibold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 lg:w-full lg:flex-none"
+                    >
+                      {checkInLoadingId === booking._id ? 'Checking in…' : 'Check in'}
+                    </button>
+                    <p className="text-center text-xs text-slate-600">
+                      Running late? You can still check in until checkout.
+                    </p>
+                    </>
+                  )}
+                  {!isCancelled && !isCompleted && !isCheckedIn && (
                     <button
                       onClick={() => handleCancelBooking(booking._id)}
                       disabled={cancelLoadingId === booking._id}
-                      className="flex-1 md:flex-initial px-4 py-2 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                      className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-xl border border-rose-300 px-3 text-center text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 lg:w-full lg:flex-none"
                     >
                       {cancelLoadingId === booking._id ? 'Cancelling...' : 'Cancel Trip'}
                     </button>
                   )}
                 </div>
 
-                {isCompleted && !isCancelled && !booking.hasReview && reviewOpenId === booking._id && (
+                {canReview && !isCancelled && !(booking.hasReview && booking.hasHostReview) && reviewOpenId === booking._id && (
                   <div className="w-full md:basis-full">
                     <ReviewSubmissionForm
                       key={booking._id}
                       listingId={listing._id}
                       bookingId={booking._id}
+                      hostName={listing.host?.name || 'your host'}
+                      mode={booking.hasReview ? 'host' : 'both'}
                       onCancel={() => setReviewOpenId(null)}
                       onSubmitted={() => {
                         setReviewSubmittedIds((current) => [...current, booking._id]);
                         setBookings((current) => current.map((item) => (
-                          item._id === booking._id ? { ...item, hasReview: true } : item
+                          item._id === booking._id
+                            ? { ...item, hasReview: true, hasHostReview: true }
+                            : item
                         )));
                         setReviewOpenId(null);
                       }}

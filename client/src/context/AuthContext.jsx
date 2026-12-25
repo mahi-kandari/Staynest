@@ -1,9 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import { getToken, setToken, clearToken } from '../utils/tokenStorage';
 
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
+  const navigate = useNavigate();
+  // Where to go after a successful login/signup (e.g. Become a host
+  // clicked while signed out continues into the host flow).
+  const pendingRedirectRef = useRef(null);
+  const pendingOnSuccessRef = useRef(null);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -11,7 +18,7 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const checkAuth = async () => {
-      const token = localStorage.getItem('airbnb_token');
+      const token = getToken();
       if (!token) {
         setLoading(false);
         return;
@@ -23,7 +30,7 @@ export const AuthProvider = ({ children }) => {
         }
       } catch (err) {
         console.error('Session validation error:', err);
-        localStorage.removeItem('airbnb_token');
+        clearToken();
         setUser(null);
       } finally {
         setLoading(false);
@@ -37,9 +44,19 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await api.post('/auth/login', { email, password });
       if (data.success) {
-        localStorage.setItem('airbnb_token', data.data.token);
+        setToken(data.data.token);
         setUser(data.data);
         setAuthModalOpen(false);
+        if (pendingRedirectRef.current) {
+          const target = pendingRedirectRef.current;
+          pendingRedirectRef.current = null;
+          navigate(target);
+        }
+        if (pendingOnSuccessRef.current) {
+          const onSuccess = pendingOnSuccessRef.current;
+          pendingOnSuccessRef.current = null;
+          onSuccess();
+        }
         return { success: true };
       }
     } catch (err) {
@@ -54,9 +71,19 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await api.post('/auth/register', { name, email, password, role });
       if (data.success) {
-        localStorage.setItem('airbnb_token', data.data.token);
+        setToken(data.data.token);
         setUser(data.data);
         setAuthModalOpen(false);
+        if (pendingRedirectRef.current) {
+          const target = pendingRedirectRef.current;
+          pendingRedirectRef.current = null;
+          navigate(target);
+        }
+        if (pendingOnSuccessRef.current) {
+          const onSuccess = pendingOnSuccessRef.current;
+          pendingOnSuccessRef.current = null;
+          onSuccess();
+        }
         return { success: true };
       }
     } catch (err) {
@@ -68,16 +95,20 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
-    localStorage.removeItem('airbnb_token');
+    clearToken();
     setUser(null);
   };
 
-  const openAuthModal = (mode = 'login') => {
+  const openAuthModal = (mode = 'login', { redirectTo, onSuccess } = {}) => {
+    pendingRedirectRef.current = redirectTo ?? null;
+    pendingOnSuccessRef.current = onSuccess ?? null;
     setAuthModalMode(mode);
     setAuthModalOpen(true);
   };
 
   const closeAuthModal = () => {
+    pendingRedirectRef.current = null;
+    pendingOnSuccessRef.current = null;
     setAuthModalOpen(false);
   };
 

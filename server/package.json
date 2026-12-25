@@ -1,7 +1,7 @@
 {
-  "name": "airbnb-clone-server",
+  "name": "staynest-server",
   "version": "1.0.0",
-  "description": "Backend API for Airbnb Clone MERN Capstone Project",
+  "description": "Backend API for Staynest",
   "main": "src/index.js",
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "seed": "node src/seed/seed.js",
     "seed:demo-reviews": "node src/seed/demoReviews.js",
     "seed:tripfit-demo": "node scripts/enrich-tripfit-demo-listings.js",
+    "seed:listings": "node scripts/seed-listings.js",
     "migrate:mongo": "node scripts/migrate-mongo-to-postgres.js",
     "test": "node --test"
   },

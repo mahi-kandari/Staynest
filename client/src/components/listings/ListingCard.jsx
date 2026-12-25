@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, Heart, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Star, Heart, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { formatINR } from '../../utils/currency';
-import { tripFitHref } from '../../utils/tripFit';
-import TripFitBreakdown from './TripFitBreakdown';
+import {
+  scoreTripNeeds,
+  tripFitExplanation,
+  tripFitHref,
+  tripFitPercent,
+} from '../../utils/tripFit';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
+import SafeImage from '../common/SafeImage';
+import { listingCardTitle } from '../../utils/listingTitle';
 
-const ListingCard = ({ listing, tripNeeds = null }) => {
+const ListingCard = ({ listing, tripNeeds = null, bookingContext = null, onToggle = null }) => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isLiked, setIsLiked] = useState(false);
   const { user, openAuthModal, updateUser } = useAuth();
@@ -19,7 +25,19 @@ const ListingCard = ({ listing, tripNeeds = null }) => {
   const images = listing.images && listing.images.length > 0
     ? listing.images
     : ['https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?w=800'];
-  const listingHref = tripNeeds ? tripFitHref(listing._id, tripNeeds) : `/listings/${listing._id}`;
+  const listingHref = tripFitHref(listing._id, tripNeeds, bookingContext || {});
+  const fit = tripNeeds ? scoreTripNeeds(listing, tripNeeds) : null;
+  const fitActive = Boolean(fit && fit.totalCount > 0);
+  const rating = Number(listing.rating) || 0;
+  // "Villa in Manali" style; full host title lives on the detail page.
+  const cardTitle = listingCardTitle(listing);
+  const fitPercent = fitActive && fit.score > 0 ? tripFitPercent(fit.score) : null;
+  const explanationLines = fitActive ? tripFitExplanation(fit) : [];
+  // Only ever shown when the API says the host is verified — never
+  // inferred from ratings or review counts.
+  const hostVerified = listing.hostVerified === true
+    || listing.host?.verified === true
+    || listing.host?.hostVerified === true;
 
   const nextImage = (e) => {
     e.preventDefault();
@@ -44,25 +62,51 @@ const ListingCard = ({ listing, tripNeeds = null }) => {
       .then(({ data }) => {
         setIsLiked(data.data.isFavorite);
         updateUser({ favoriteListings: data.data.favoriteListings });
+        onToggle?.(listing._id, data.data.isFavorite);
       })
       .catch((error) => console.error('Failed to update favorite:', error));
   };
 
   return (
-    <Link to={listingHref} className="group flex flex-col cursor-pointer block">
-      {/* Image Container with aspect ratio */}
-      <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-slate-100 mb-3">
-        <img
+    <Link
+      to={listingHref}
+      className="group flex h-full w-full min-w-0 max-w-full cursor-pointer flex-col"
+    >
+      {/* Image Container with aspect ratio. Fixed aspect + absolutely
+          positioned img so intrinsic image size can never stretch the
+          card; min-w-0/max-w-full stop long titles widening it either. */}
+      <div className="relative mb-2.5 aspect-[20/19] w-full shrink-0 overflow-hidden rounded-[20px] bg-slate-100">
+        <SafeImage
           src={images[currentImageIndex]}
           alt={listing.title}
-          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+          className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
           loading="lazy"
         />
+
+        {/* Trip Fit percentage / Guest favourite badge. The checklist
+            below explains which needs produced the score. */}
+        {fitPercent !== null ? (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2 py-1 text-[11px] leading-none font-semibold text-rose-600 shadow-sm">
+            {fitPercent}% Trip Fit
+          </span>
+        ) : rating >= 4.8 && !fitActive ? (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2 py-1 text-[11px] leading-none font-semibold text-slate-800 shadow-sm">
+            Guest favourite
+          </span>
+        ) : null}
+
+        {/* Verified host — overlay so card size never changes. */}
+        {hostVerified && (
+          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 text-[11px] leading-none font-semibold text-emerald-700 shadow-sm">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Verified host
+          </span>
+        )}
 
         {/* Favorite Heart Button */}
         <button
           onClick={toggleLike}
-          className="absolute top-3 right-3 p-2 rounded-full hover:scale-115 transition bg-transparent"
+          className="absolute top-2 right-2 p-1.5 rounded-full hover:scale-115 transition bg-transparent"
           aria-label="Save to favorites"
         >
           <Heart
@@ -105,28 +149,49 @@ const ListingCard = ({ listing, tripNeeds = null }) => {
         )}
       </div>
 
-      {/* Content Info */}
-      <div className="flex justify-between items-start">
-        <div className="flex-1 min-w-0 pr-2">
-          <h3 className="font-semibold text-slate-900 truncate text-sm">{listing.title}</h3>
-          <p className="text-xs text-slate-500 truncate mt-0.5">
-            {listing.location?.city}, {listing.location?.country}
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5 capitalize">{listing.propertyType} · {listing.category}</p>
-        </div>
-
-        <div className="flex items-center space-x-1 text-sm font-medium text-slate-900 shrink-0">
-          <Star className="w-3.5 h-3.5 fill-current text-slate-900" />
-          <span>{listing.rating ? listing.rating.toFixed(2) : 'New'}</span>
-        </div>
+      {/* Fixed-height text block so every card in a section is identical
+          in size. Trip Fit cards reserve room for the explanation
+          checklist (up to 3 need lines + "+N more"); idle/rail cards
+          keep the compact height. */}
+      <div className={`${fitActive ? 'h-[110px]' : 'h-[60px]'} w-full min-w-0 shrink-0 overflow-hidden`}>
+        <h3 className="max-w-full truncate text-[15px] font-semibold leading-5 text-slate-900" title={listing.title}>
+          {cardTitle}
+        </h3>
+        <p className="mt-0.5 flex min-w-0 items-center justify-between gap-2 overflow-hidden whitespace-nowrap text-[13px] leading-5 text-slate-500">
+          <span className="min-w-0 truncate">
+            <span className="font-semibold text-slate-800">{formatINR(Number(listing.price))}</span>
+            <span className="text-slate-500">/night</span>
+          </span>
+          {rating > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5">
+              <Star className="h-3.5 w-3.5 fill-current text-slate-700" />
+              {Number(rating.toFixed(2))}
+            </span>
+          ) : (
+            <span className="shrink-0">New</span>
+          )}
+        </p>
+        {fitActive ? (
+          <ul aria-label="Why this stay fits" className="mt-1 space-y-0">
+            {explanationLines.map((line) => (
+              <li
+                key={line.text}
+                className={`h-4 max-w-full truncate text-xs leading-4 ${
+                  line.type === 'matched'
+                    ? 'text-emerald-700'
+                    : line.type === 'unavailable'
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
+                }`}
+              >
+                {line.text}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p aria-hidden="true" className="mt-0.5 h-4 text-xs leading-4">&nbsp;</p>
+        )}
       </div>
-
-      {/* Price */}
-      <div className="mt-2 text-sm text-slate-900">
-        <span className="font-bold text-base">{formatINR(listing.price)}</span>{' '}
-        <span className="text-slate-600 font-normal">night</span>
-      </div>
-      <TripFitBreakdown listing={listing} needs={tripNeeds} compact />
     </Link>
   );
 };

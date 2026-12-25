@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { pool, withTransaction } from '../config/db.js';
 import { deleteImageByUrl, uploadImageBuffer } from '../services/imageStorage.js';
-import { serializeListing } from '../utils/serializers.js';
+import { resolveCancellationPolicy, serializeHostReview, serializeListing, serializeUser } from '../utils/serializers.js';
+import { createListingAndPromoteHost } from '../utils/hostPromotion.js';
+import { parseCoordinatePair, PIN_REQUIRED_MESSAGE } from '../utils/coordinates.js';
+import { sanitiseBrandText } from '../utils/brandText.js';
+import { HOST_STATS_COLUMNS, hostStatsJoins } from '../utils/hostStats.js';
+import { createNotificationSafe } from '../utils/notifications.js';
 
-const listingSelect = `
-  SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar,
-         u.created_at AS host_created_at, u.phone AS host_phone, u.bio AS host_bio
+// Host stats come from utils/hostStats.js: host reviews when the host
+// has any, otherwise their stay reviews, labelled via ratingSource.
+const buildListingSelect = (extraColumns = '', extraJoins = '') => `
+  SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar, u.host_verified AS host_verified,
+         u.created_at AS host_created_at, u.phone AS host_phone, u.bio AS host_bio,
+         ${HOST_STATS_COLUMNS}${extraColumns}
   FROM listings l JOIN users u ON u.id = l.host_id
+  ${hostStatsJoins()}
+  ${extraJoins}
 `;
+const listingSelect = buildListingSelect();
 
 const isCloudinaryImage = (image) => {
   if (typeof image !== 'string') return false;
@@ -45,6 +56,10 @@ const parseArray = (value, label) => {
     return value.split(',').map((item) => item.trim()).filter(Boolean);
   }
 };
+
+const cleanHouseRules = (value) => (
+  typeof value === 'string' && value.trim() ? sanitiseBrandText(value.trim()).slice(0, 4000) : null
+);
 
 const uploadedImageUrls = async (files = [], folder) => {
   const uploaded = [];
@@ -88,12 +103,12 @@ export const getListings = async (req, res) => {
     if (search) {
       const parameter = addValue(`%${search}%`);
       conditions.push(`(l.title ILIKE ${parameter} OR l.city ILIKE ${parameter}
-        OR l.country ILIKE ${parameter} OR l.address ILIKE ${parameter}
-        OR l.description ILIKE ${parameter})`);
+        OR l.state ILIKE ${parameter} OR l.country ILIKE ${parameter}
+        OR l.address ILIKE ${parameter} OR l.description ILIKE ${parameter})`);
     }
     if (checkIn && checkOut) {
       conditions.push(`NOT EXISTS (
-        SELECT 1 FROM bookings b WHERE b.listing_id = l.id AND b.status = 'confirmed'
+        SELECT 1 FROM bookings b WHERE b.listing_id = l.id AND b.status IN ('confirmed', 'checked_in', 'completed')
         AND b.check_in < ${addValue(new Date(checkOut))} AND b.check_out > ${addValue(new Date(checkIn))}
       )`);
     }
@@ -110,7 +125,21 @@ export const getListingById = async (req, res) => {
   try {
     const { rows } = await pool.query(`${listingSelect} WHERE l.id = $1`, [req.params.id]);
     if (!rows[0]) return res.status(404).json({ success: false, message: 'Listing not found' });
-    res.json({ success: true, data: serializeListing(rows[0]) });
+    const { rows: hostReviewRows } = await pool.query(
+      `SELECT hr.*, u.name AS guest_name, u.avatar AS guest_avatar,
+              l.title AS listing_title
+       FROM host_reviews hr
+       JOIN users u ON u.id = hr.guest_id
+       JOIN listings l ON l.id = hr.listing_id
+       WHERE hr.host_id = $1
+       ORDER BY hr.created_at DESC
+       LIMIT 20`,
+      [rows[0].host_id]
+    );
+    res.json({
+      success: true,
+      data: { ...serializeListing(rows[0]), hostReviews: hostReviewRows.map(serializeHostReview) },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -123,7 +152,8 @@ export const createListing = async (req, res) => {
   try {
     const {
       title, description, category, propertyType, address, city, state, country, price,
-      guests, bedrooms, beds, bathrooms, checkInTime, checkOutTime,
+      guests, bedrooms, beds, bathrooms, checkInTime, checkOutTime, cancellationPolicy,
+      houseRules, latitude, longitude,
     } = req.body;
     const amenities = parseArray(req.body.amenities, 'Amenities') ?? ['Wifi', 'Kitchen', 'Free parking'];
     const submittedImages = parseArray(req.body.images, 'Images') ?? [];
@@ -133,35 +163,80 @@ export const createListing = async (req, res) => {
         message: 'Upload listing photos as files; existing image URLs cannot be attached to a new listing.',
       });
     }
+    // Validate everything before uploading photos or touching the DB:
+    // a failed attempt must not promote a guest to host.
+    if (!title?.trim() || !description?.trim() || !city?.trim() || !country?.trim()
+      || !Number.isFinite(Number(price)) || Number(price) <= 0) {
+      return res.status(400).json({ success: false, message: 'Please provide valid listing details and price' });
+    }
+    const coordinates = parseCoordinatePair(latitude, longitude);
+    if (!coordinates) {
+      return res.status(400).json({ success: false, message: PIN_REQUIRED_MESSAGE });
+    }
+    const photoCount = req.files?.length ?? 0;
+    if (photoCount < 3 || photoCount > 6) {
+      return res.status(400).json({ success: false, message: 'Please provide between 3 and 6 images for your property' });
+    }
+
     uploadedUrls = await uploadedImageUrls(req.files, imageFolder);
     const images = uploadedUrls;
 
-    if (images.length < 3 || images.length > 6) {
-      await cleanupCloudinaryImages(uploadedUrls, imageFolder);
-      return res.status(400).json({ success: false, message: 'Please provide between 3 and 6 images for your property' });
-    }
-    if (!title || !description || !city || !country || !Number.isFinite(Number(price)) || Number(price) <= 0) {
-      await cleanupCloudinaryImages(uploadedUrls, imageFolder);
-      return res.status(400).json({ success: false, message: 'Please provide valid listing details and price' });
-    }
-
-    const { rows } = await pool.query(
-      `INSERT INTO listings (
-        id, title, description, category, property_type, address, city, state, country,
-        price, cleaning_fee, service_fee, check_in_time, check_out_time, guests,
-        bedrooms, beds, bathrooms, amenities, images, host_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-      RETURNING *`,
-      [
-        listingId, title.trim(), description, category || 'Trending', propertyType || 'Entire place',
-        address || '', city.trim(), state || '', country.trim(), Number(price),
-        checkInTime || '14:00', checkOutTime || '11:00', Number(guests) || 1,
-        Number(bedrooms) || 1, Number(beds) || 1, Number(bathrooms) || 1,
-        JSON.stringify(amenities), JSON.stringify(images), req.user.id,
-      ]
-    );
-    const { rows: hydrated } = await pool.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
-    res.status(201).json({ success: true, data: serializeListing(hydrated[0]) });
+    // Listing insert + guest->host promotion in one transaction:
+    // either both land or neither does. The JWT only carries the user
+    // id and `protect` reloads the role from the DB, so no fresh token
+    // is needed — the updated user in the response lets the client
+    // refresh its role immediately without a relogin.
+    const { listing, user, promoted } = await withTransaction((client) => (
+      createListingAndPromoteHost(client, {
+        userId: req.user.id,
+        insertListing: async (tx) => {
+          const { rows } = await tx.query(
+            `INSERT INTO listings (
+              id, title, description, category, property_type, address, city, state, country,
+              price, cleaning_fee, service_fee, check_in_time, check_out_time, guests,
+              bedrooms, beds, bathrooms, amenities, images, host_id, cancellation_policy,
+              house_rules, latitude, longitude
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+            RETURNING *`,
+            [
+              listingId, sanitiseBrandText(title.trim()), sanitiseBrandText(description), category || 'Trending', propertyType || 'Entire place',
+              sanitiseBrandText(address || ''), city.trim(), state || '', country.trim(), Number(price),
+              checkInTime || '14:00', checkOutTime || '11:00', Number(guests) || 1,
+              Number(bedrooms) || 1, Number(beds) || 1, Number(bathrooms) || 1,
+              JSON.stringify(amenities), JSON.stringify(images), req.user.id,
+              resolveCancellationPolicy(cancellationPolicy),
+              cleanHouseRules(houseRules),
+              coordinates.latitude,
+              coordinates.longitude,
+            ]
+          );
+          const { rows: hydrated } = await tx.query(`${listingSelect} WHERE l.id = $1`, [rows[0].id]);
+          return hydrated[0];
+        },
+      })
+    ));
+    const published = serializeListing(listing);
+    await createNotificationSafe(pool, promoted
+      ? {
+        userId: req.user.id,
+        type: 'host_promoted',
+        title: "You're now a Staynest host",
+        body: `${published.title} is live and guests can book it.`,
+        link: `/listings/${published._id}`,
+      }
+      : {
+        userId: req.user.id,
+        type: 'listing_published',
+        title: 'Your listing is live',
+        body: `${published.title} is now visible to guests.`,
+        link: `/listings/${published._id}`,
+      });
+    res.status(201).json({
+      success: true,
+      data: published,
+      user: serializeUser(user),
+      promotedToHost: promoted,
+    });
   } catch (error) {
     await cleanupCloudinaryImages(uploadedUrls, imageFolder);
     res.status(500).json({ success: false, message: error.message });
@@ -191,6 +266,13 @@ export const updateListing = async (req, res) => {
         message: 'Only photos already attached to this listing can be retained; upload new photos as files.',
       });
     }
+    const coordinates = parseCoordinatePair(
+      req.body.latitude !== undefined ? req.body.latitude : listing.latitude,
+      req.body.longitude !== undefined ? req.body.longitude : listing.longitude,
+    );
+    if (!coordinates) {
+      return res.status(400).json({ success: false, message: PIN_REQUIRED_MESSAGE });
+    }
     const imageFolder = listingImageFolder(listing.id);
     uploadedUrls = await uploadedImageUrls(req.files, imageFolder);
     const images = [...requestedImages, ...uploadedUrls];
@@ -200,11 +282,11 @@ export const updateListing = async (req, res) => {
     }
 
     const fields = {
-      title: ['title', (value) => value],
-      description: ['description', (value) => value],
+      title: ['title', sanitiseBrandText],
+      description: ['description', sanitiseBrandText],
       category: ['category', (value) => value],
       propertyType: ['property_type', (value) => value],
-      address: ['address', (value) => value],
+      address: ['address', sanitiseBrandText],
       city: ['city', (value) => value],
       state: ['state', (value) => value],
       country: ['country', (value) => value],
@@ -217,6 +299,8 @@ export const updateListing = async (req, res) => {
       checkOutTime: ['check_out_time', (value) => value],
       cleaningFee: ['cleaning_fee', Number],
       serviceFee: ['service_fee', Number],
+      cancellationPolicy: ['cancellation_policy', resolveCancellationPolicy],
+      houseRules: ['house_rules', cleanHouseRules],
     };
     const updates = [];
     const values = [];
@@ -226,6 +310,10 @@ export const updateListing = async (req, res) => {
         updates.push(`${column} = $${values.length}`);
       }
     }
+    values.push(coordinates.latitude);
+    updates.push(`latitude = $${values.length}`);
+    values.push(coordinates.longitude);
+    updates.push(`longitude = $${values.length}`);
     const amenities = parseArray(req.body.amenities, 'Amenities');
     if (amenities !== undefined) {
       values.push(JSON.stringify(amenities));
@@ -271,16 +359,15 @@ export const deleteListing = async (req, res) => {
 export const getMyListings = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar,
-              u.created_at AS host_created_at, u.phone AS host_phone, u.bio AS host_bio,
-              booking_stats.bookings_count
-       FROM listings l JOIN users u ON u.id = l.host_id
-       LEFT JOIN LATERAL (
-         SELECT COUNT(*) AS bookings_count FROM bookings b
-         WHERE b.listing_id = l.id
-           AND b.status = 'confirmed'
-           AND b.check_out > NOW()
-       ) booking_stats ON TRUE
+      `${buildListingSelect(
+        ',\n         booking_stats.bookings_count',
+        `LEFT JOIN LATERAL (
+           SELECT COUNT(*) AS bookings_count FROM bookings b
+           WHERE b.listing_id = l.id
+             AND b.status IN ('confirmed', 'checked_in')
+             AND b.check_out > NOW()
+         ) booking_stats ON TRUE`,
+      )}
        WHERE l.host_id = $1 ORDER BY l.created_at DESC`,
       [req.user.id]
     );

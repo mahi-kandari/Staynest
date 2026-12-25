@@ -1,41 +1,100 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
+  KeyRound,
   LoaderCircle,
+  Map as MapIcon,
+  MessageCircle,
+  Sparkles,
   Star,
+  Tag,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
 import api from '../../api/axios';
+import UserAvatar from '../common/UserAvatar';
+import {
+  normaliseReviewsPayload,
+  normaliseSummary,
+} from '../../utils/reviewStats';
 
-const formatDate = (value) => (
-  value
-    ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-    : ''
-);
+const CATEGORY_COLUMNS = [
+  ['cleanliness', 'Cleanliness', Sparkles],
+  ['checkin', 'Check-in', KeyRound],
+  ['communication', 'Communication', MessageCircle],
+  ['location', 'Location', MapIcon],
+  ['value', 'Value', Tag],
+];
+
+const PAGE_SIZE = 6;
 
 const getRequestError = (error, fallback) => error.response?.data?.message || fallback;
+
+const relativeTime = (value) => {
+  if (!value) return '';
+  const days = Math.floor((Date.now() - new Date(value).getTime()) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return '1 day ago';
+  if (days < 30) return `${days} days ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return months === 1 ? '1 month ago' : `${months} months ago`;
+  const years = Math.floor(months / 12);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
+};
+
+const timeOnStaynest = (value) => {
+  if (!value) return '';
+  const months = Math.floor((Date.now() - new Date(value).getTime()) / (30.44 * 86400000));
+  if (months < 1) return 'New to Staynest';
+  if (months < 12) return months === 1 ? '1 month on Staynest' : `${months} months on Staynest`;
+  const years = Math.floor(months / 12);
+  return years === 1 ? '1 year on Staynest' : `${years} years on Staynest`;
+};
+
+const ReviewComment = ({ comment }) => {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = comment.length > 220;
+  return (
+    <div className="mt-2">
+      <p className={`whitespace-pre-line text-[15px] leading-relaxed text-slate-800 ${isLong && !expanded ? 'line-clamp-3' : ''}`}>
+        {comment}
+      </p>
+      {isLong && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-1.5 text-[15px] font-semibold text-slate-900 underline underline-offset-2 hover:text-rose-600"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  );
+};
 
 const ListingReviews = ({ listingId }) => {
   const [reviews, setReviews] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [stats, setStats] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [reviewsError, setReviewsError] = useState('');
   const [summary, setSummary] = useState(null);
-  const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState('');
-  const [summaryRetry, setSummaryRetry] = useState(0);
-  const [expandedTopic, setExpandedTopic] = useState(null);
 
   useEffect(() => {
     let active = true;
     api.get(`/listings/${listingId}/reviews`)
       .then(({ data }) => {
         if (!active) return;
-        setReviews(data.data.reviews);
-        setTotalCount(data.data.totalCount);
+        // Defensive: an older server build may not send stats (or may
+        // send numeric strings); normalising keeps the page rendering.
+        const payload = normaliseReviewsPayload(data);
+        setReviews(payload.reviews);
+        setTotalCount(payload.totalCount);
+        setStats(payload.stats);
       })
       .catch((error) => {
         if (active) setReviewsError(getRequestError(error, 'Could not load property reviews.'));
@@ -43,250 +102,174 @@ const ListingReviews = ({ listingId }) => {
       .finally(() => {
         if (active) setReviewsLoading(false);
       });
-
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [listingId]);
 
   useEffect(() => {
     let active = true;
     api.get(`/listings/${listingId}/reviews/summary`)
-      .then(({ data }) => {
-        if (active) setSummary(data.data);
-      })
+      .then(({ data }) => { if (active) setSummary(normaliseSummary(data)); })
       .catch((error) => {
         if (active) setSummaryError(getRequestError(error, 'Could not load the review summary.'));
-      })
-      .finally(() => {
-        if (active) setSummaryLoading(false);
       });
+    return () => { active = false; };
+  }, [listingId]);
 
-    return () => {
-      active = false;
-    };
-  }, [listingId, summaryRetry]);
-
-  const topicChips = (summary?.topics || []).flatMap((topic, topicIndex) => (
-    ['positive', 'negative'].flatMap((sentiment) => {
-      const mentions = (topic.mentions || []).filter((mention) => mention.sentiment === sentiment);
-      if (mentions.length === 0) return [];
-      return [{
-        id: `${topicIndex}-${sentiment}`,
-        topic,
-        sentiment,
-        mentions,
-      }];
-    })
-  ));
-  const expandedChip = topicChips.find((chip) => chip.id === expandedTopic);
-  const reviewsById = new Map(reviews.map((review) => [String(review._id), review]));
-
+  const average = typeof stats?.averageRating === 'number' ? stats.averageRating : null;
+  const distribution = Array.isArray(stats?.distribution) ? stats.distribution : [];
+  const categoryColumns = CATEGORY_COLUMNS
+    .map(([key, label, Icon]) => ({ key, label, Icon, ...(stats?.categories?.[key] || {}) }))
+    .filter((column) => typeof column.average === 'number');
+  const hasSample = reviews.some((review) => review.isSample);
   return (
-    <section className="space-y-6 border-t border-slate-200 pt-8" aria-labelledby="listing-reviews-heading">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="listing-reviews-heading" className="text-xl font-semibold text-slate-900">
-            Guest reviews
-          </h2>
-          <span className="text-sm text-slate-500">({totalCount})</span>
-        </div>
-        {reviews.some((review) => review.isSample) && (
-          <p className="mt-2 text-xs text-slate-500">
-            Demo preview includes fictional sample reviews.
-          </p>
-        )}
+    <section className="border-t border-slate-200 py-10" aria-labelledby="listing-reviews-heading">
+      <h2 id="listing-reviews-heading" className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-slate-900">
+        <Star aria-hidden="true" className="h-6 w-6 fill-slate-900 text-slate-900" />
+        {average !== null ? average.toFixed(1) : '—'}
+        <span aria-hidden="true">·</span>
+        {totalCount} {totalCount === 1 ? 'review' : 'reviews'}
+      </h2>
+      {hasSample && (
+        <p className="mt-1.5 text-[13px] text-slate-500">Demo preview includes fictional sample reviews.</p>
+      )}
 
-        {(summaryLoading || summaryError || summary?.available) && (
-          <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50/70 p-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold text-slate-900">AI review summary</h3>
-              {summary?.source === 'demo' && (
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-                  Demo preview
-                </span>
-              )}
-            </div>
-            {summaryLoading ? (
-              <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">
-                <LoaderCircle className="h-4 w-4 animate-spin" />
-                Gathering guest feedback…
-              </p>
-            ) : summaryError ? (
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-rose-700">
-                <span>{summaryError}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSummaryError('');
-                    setSummaryLoading(true);
-                    setSummaryRetry((current) => current + 1);
-                  }}
-                  className="font-semibold underline"
-                >
-                  Try again
-                </button>
+      {reviewsLoading ? (
+        <p className="mt-6 flex items-center gap-2 text-sm text-slate-600">
+          <LoaderCircle className="h-4 w-4 animate-spin" /> Loading reviews…
+        </p>
+      ) : reviewsError ? (
+        <p role="alert" className="mt-6 flex items-center gap-2 text-sm text-rose-700">
+          <AlertCircle className="h-4 w-4" /> {reviewsError}
+        </p>
+      ) : reviews.length === 0 ? (
+        <p className="mt-6 text-sm text-slate-600">No guest reviews yet.</p>
+      ) : (
+        <>
+          {/* Rating breakdown: overall distribution + category scores */}
+          <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-[minmax(180px,1.4fr)_repeat(5,minmax(0,1fr))] lg:gap-x-0 lg:divide-x lg:divide-slate-200">
+            <div className="col-span-2 pr-0 sm:col-span-3 lg:col-span-1 lg:pr-8">
+              <h3 className="text-sm font-semibold text-slate-900">Overall rating</h3>
+              <div className="mt-3 space-y-1.5">
+                {distribution.map(({ stars, count, share }) => (
+                  <div key={stars} className="flex items-center gap-2.5" aria-label={`${count} ${stars}-star reviews`}>
+                    <span className="w-3 text-xs text-slate-600">{stars}</span>
+                    <span aria-hidden="true" className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
+                      <span className="block h-full rounded-full bg-slate-900" style={{ width: `${Math.round(share * 100)}%` }} />
+                    </span>
+                  </div>
+                ))}
               </div>
-            ) : (
-              <>
-                <p
-                  className="mt-3 truncate text-sm font-semibold leading-6 text-slate-800"
-                  title={summary.verdict}
-                >
-                  {summary.verdict}
-                </p>
-                {topicChips.length > 0 && (
-                  <div className="mt-4">
-                    <div role="group" aria-label="Review topics" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                      {topicChips.map((chip) => {
-                        const isExpanded = expandedTopic === chip.id;
-                        const sentimentLabel = chip.sentiment === 'positive' ? 'Positive' : 'Negative';
-                        const SentimentIcon = chip.sentiment === 'positive' ? ThumbsUp : ThumbsDown;
-                        return (
-                          <button
-                            key={chip.id}
-                            type="button"
-                            aria-label={`${chip.topic.name}: ${sentimentLabel}, ${chip.mentions.length} ${chip.mentions.length === 1 ? 'mention' : 'mentions'}`}
-                            aria-expanded={isExpanded}
-                            aria-controls={isExpanded ? 'review-topic-quotes' : undefined}
-                            onClick={() => setExpandedTopic(isExpanded ? null : chip.id)}
-                            className={`flex min-h-11 w-full items-center gap-2 rounded-full border bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 shadow-sm transition hover:border-violet-300 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 sm:w-auto ${isExpanded ? 'border-violet-400 ring-1 ring-violet-200' : 'border-violet-100'}`}
-                          >
-                            <span aria-hidden="true" className="text-base">{chip.topic.icon}</span>
-                            <span className="font-semibold">{chip.topic.name}</span>
-                            <span aria-hidden="true" className="text-slate-400">·</span>
-                            <span className="flex items-center gap-1">
-                              <SentimentIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                              {sentimentLabel}
-                              <span aria-hidden="true">·</span>
-                              {chip.mentions.length}
-                            </span>
-                            {isExpanded
-                              ? <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-                              : <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {expandedChip && (
-                      <div
-                        id="review-topic-quotes"
-                        role="region"
-                        aria-label={`${expandedChip.topic.name} ${expandedChip.sentiment} review quotes`}
-                        className="mt-3 rounded-xl border border-violet-100 bg-white p-4"
-                      >
-                        <ul className="space-y-3">
-                          {expandedChip.mentions.map((mention) => {
-                            const sourceReview = reviewsById.get(mention.review_id);
-                            return (
-                              <li key={`${mention.review_id}-${mention.quote}`} className="min-w-0">
-                                <blockquote className="text-sm leading-6 text-slate-700">
-                                  “{mention.quote}”
-                                </blockquote>
-                                {sourceReview && (
-                                  <p className="mt-1 text-xs text-slate-500">
-                                    {sourceReview.guest.name}
-                                    {sourceReview.isSample ? ' · Demo review' : ''}
-                                  </p>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
+            </div>
+            {categoryColumns.map(({ key, label, Icon, average: categoryAverage }) => (
+              <div key={key} className="lg:px-6">
+                <h3 className="text-sm font-semibold text-slate-900">{label}</h3>
+                <p className="mt-1.5 text-base font-semibold text-slate-900">{categoryAverage.toFixed(1)}</p>
+                <Icon aria-hidden="true" className="mt-5 h-7 w-7 text-slate-800" strokeWidth={1.5} />
+              </div>
+            ))}
+          </div>
+
+          {/* Compact summary strip: verdict + loved / heads-up only */}
+          {summaryError ? (
+            <p className="mt-8 text-sm text-rose-700">{summaryError}</p>
+          ) : summary?.available && (
+            <div className="mt-10 border-y border-slate-200 py-5">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                {summary.verdict && (
+                  <p className="text-[15px] font-semibold text-slate-900">{summary.verdict}</p>
+                )}
+                {summary.source === 'demo' && (
+                  <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Demo preview</span>
+                )}
+              </div>
+              <div className="mt-3 grid gap-x-10 gap-y-2 text-sm leading-6 text-slate-700 md:grid-cols-2">
+                {summary.loved?.length > 0 && (
+                  <p className="flex gap-2">
+                    <ThumbsUp aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-slate-700" />
+                    <span>
+                      <span className="font-semibold text-slate-900">Loved:</span>{' '}
+                      {summary.loved.slice(0, 2).map((item) => `${item.topic} — “${item.quote}”`).join(' · ')}
+                    </span>
+                  </p>
+                )}
+                {summary.headsUp?.length > 0 && (
+                  <p className="flex gap-2">
+                    <ThumbsDown aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-rose-600" />
+                    <span>
+                      <span className="font-semibold text-slate-900">Heads-up:</span>{' '}
+                      {summary.headsUp.slice(0, 2).map((item) => `${item.topic} — “${item.quote}”`).join(' · ')}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Review cards */}
+          <div className="mt-10 grid gap-x-16 gap-y-10 md:grid-cols-2">
+            {reviews.slice(0, visibleCount).map((review) => (
+              <article key={review._id} className="min-w-0">
+                <div className="flex items-center gap-3">
+                  {review.guest._id ? (
+                    <Link to={`/users/${review.guest._id}`} aria-label={`${review.guest.name}'s profile`}>
+                      <UserAvatar name={review.guest.name} avatar={review.guest.avatar} seed={review.guest._id} className="h-12 w-12 text-lg font-semibold" />
+                    </Link>
+                  ) : (
+                    <UserAvatar name={review.guest.name} avatar={review.guest.avatar} seed={review.guest._id} className="h-12 w-12 text-lg font-semibold" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold text-slate-900">{review.guest.name}</p>
+                    {timeOnStaynest(review.guest.createdAt) && (
+                      <p className="text-sm text-slate-500">{timeOnStaynest(review.guest.createdAt)}</p>
                     )}
                   </div>
-                )}
-                {(summary.loved?.length > 0 || summary.headsUp?.length > 0) && (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {[
-                      { title: 'Loved', icon: ThumbsUp, items: summary.loved },
-                      { title: 'Heads-up', icon: ThumbsDown, items: summary.headsUp },
-                    ].map(({ title, icon: Icon, items }) => items?.length > 0 && (
-                      <div key={title} className="rounded-xl border border-violet-100 bg-white p-3">
-                        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                          <Icon aria-hidden="true" className="h-4 w-4" />
-                          {title}
-                        </h4>
-                        <ul className="mt-2 space-y-2 text-sm text-slate-700">
-                          {items.slice(0, 2).map((item) => (
-                            <li key={`${item.topic}-${item.quote}`}>
-                              <span className="font-semibold">{item.topic}:</span> “{item.quote}”
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                </div>
+                <p className="mt-3 flex items-center gap-2 text-sm text-slate-500">
+                  <span className="flex items-center gap-0.5" aria-label={`${review.rating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((value) => (
+                      <Star
+                        key={value}
+                        aria-hidden="true"
+                        className={`h-3.5 w-3.5 ${value <= Math.round(review.rating) ? 'fill-slate-900 text-slate-900' : 'fill-slate-200 text-slate-200'}`}
+                      />
+                    ))}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  {relativeTime(review.createdAt)}
+                  {review.isSample && <span>· Demo review</span>}
+                </p>
+                {review.comment && <ReviewComment comment={review.comment} />}
+                {review.photos?.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {review.photos.map((photo, index) => (
+                      <a key={`${photo}-${index}`} href={photo} target="_blank" rel="noreferrer" className="block">
+                        <img
+                          src={photo}
+                          alt={`Guest review photo ${index + 1}`}
+                          loading="lazy"
+                          className="h-20 w-20 rounded-xl object-cover"
+                        />
+                      </a>
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-xs text-slate-500">
-                  {summary.source === 'demo'
-                    ? 'Preview summary generated from fictional demo reviews.'
-                    : `AI-generated from ${summary.summarizedReviews} of ${summary.totalReviews} guest reviews. Check individual reviews for details.`}
-                </p>
-              </>
-            )}
+              </article>
+            ))}
           </div>
-        )}
-      </div>
 
-      {reviewsLoading ? (
-        <p className="flex items-center gap-2 text-sm text-slate-600">
-          <LoaderCircle className="h-4 w-4 animate-spin" />
-          Loading reviews…
-        </p>
-      ) : reviewsError ? (
-        <p role="alert" className="flex items-center gap-2 text-sm text-rose-700">
-          <AlertCircle className="h-4 w-4" />
-          {reviewsError}
-        </p>
-      ) : reviews.length === 0 ? (
-        <p className="text-sm text-slate-600">No guest reviews yet.</p>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-2">
-          {reviews.map((review) => (
-            <article key={review._id} className="min-w-0">
-              <div className="flex items-center gap-3">
-                {review.guest.avatar ? (
-                  <img src={review.guest.avatar} alt="" className="h-10 w-10 rounded-full object-cover" />
-                ) : (
-                  <div aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600">
-                    {review.guest.name.slice(0, 1).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-slate-900">{review.guest.name}</p>
-                  </div>
-                  <p className="text-xs text-slate-500">{formatDate(review.createdAt)}</p>
-                </div>
-              </div>
-              <div className="mt-2 flex items-center gap-1" aria-label={`${review.rating} out of 5 stars`}>
-                {[1, 2, 3, 4, 5].map((value) => (
-                  <Star key={value} className={`h-4 w-4 text-amber-500 ${value <= review.rating ? 'fill-current' : ''}`} />
-                ))}
-              </div>
-              {review.comment && <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{review.comment}</p>}
-              {review.photos?.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {review.photos.map((photo, index) => (
-                    <a key={`${photo}-${index}`} href={photo} target="_blank" rel="noreferrer" className="block">
-                      <img
-                        src={photo}
-                        alt={`Guest review photo ${index + 1}`}
-                        loading="lazy"
-                        className="h-20 w-20 rounded-lg object-cover"
-                      />
-                    </a>
-                  ))}
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-      {!reviewsLoading && !reviewsError && totalCount > reviews.length && (
-        <p className="text-xs text-slate-500">Showing the latest {reviews.length} of {totalCount} reviews.</p>
+          {visibleCount < reviews.length && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+              className="mt-10 rounded-xl border border-slate-900 px-5 py-2.5 text-sm font-semibold text-slate-900 transition hover:bg-slate-50"
+            >
+              Show more reviews
+            </button>
+          )}
+          {totalCount > reviews.length && visibleCount >= reviews.length && (
+            <p className="mt-6 text-xs text-slate-500">Showing the latest {reviews.length} of {totalCount} reviews.</p>
+          )}
+        </>
       )}
     </section>
   );

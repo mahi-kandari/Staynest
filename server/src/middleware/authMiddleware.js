@@ -14,7 +14,7 @@ export const protect = async (req, res, next) => {
   try {
     const { id } = jwt.verify(authorization.slice(7), jwtSecret);
     const { rows } = await pool.query(
-      'SELECT id, name, email, role, avatar, phone, bio FROM users WHERE id = $1',
+      'SELECT id, name, email, role, avatar, phone, bio, location, languages, work, host_verified, created_at FROM users WHERE id = $1',
       [id]
     );
     if (!rows[0]) {
@@ -28,4 +28,20 @@ export const protect = async (req, res, next) => {
     }
     next(error);
   }
+};
+
+// Like protect, but never rejects: public pages (a user's profile)
+// render for everyone, and a valid token only adds "this is you"
+// context. An expired/invalid token simply means anonymous here.
+export const optionalProtect = async (req, res, next) => {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) return next();
+  try {
+    const { id } = jwt.verify(authorization.slice(7), jwtSecret);
+    const { rows } = await pool.query('SELECT id, role FROM users WHERE id = $1', [id]);
+    if (rows[0]) req.user = { ...rows[0], _id: rows[0].id };
+  } catch {
+    // Anonymous view.
+  }
+  return next();
 };

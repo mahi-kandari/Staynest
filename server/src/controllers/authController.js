@@ -4,6 +4,10 @@ import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../config/db.js';
 import { serializeListing, serializeUser } from '../utils/serializers.js';
+import { sanitiseBrandText } from '../utils/brandText.js';
+import { HOST_STATS_COLUMNS, hostStatsJoins } from '../utils/hostStats.js';
+import { validateProfileUpdate } from '../utils/profile.js';
+import { deleteImageByUrl, uploadImageBuffer } from '../services/imageStorage.js';
 
 const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) throw new Error('JWT_SECRET must be configured');
@@ -30,8 +34,8 @@ export const registerUser = async (req, res) => {
     const { rows } = await pool.query(
       `INSERT INTO users (id, name, email, password, avatar, role)
        VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, name, email, role, avatar, phone, bio, created_at`,
-      [id, name.trim(), normalizedEmail, passwordHash, avatar, role]
+       RETURNING id, name, email, role, avatar, phone, bio, location, languages, work, host_verified, created_at`,
+      [id, sanitiseBrandText(name).trim(), normalizedEmail, passwordHash, avatar, role]
     );
     res.status(201).json({
       success: true,
@@ -90,37 +94,64 @@ export const getMe = async (req, res) => {
   }
 };
 
+// Edit own profile. Accepts JSON or multipart (avatar file field
+// "avatar"). Email is read-only here — it is the login identity —
+// and role/verification can never be self-assigned. Validation and
+// brand-text sanitising live in utils/profile.js.
 export const updateProfile = async (req, res) => {
   try {
-    const { name, email, phone, bio, password } = req.body;
+    const { updates: fieldUpdates, error } = validateProfileUpdate(req.body || {});
+    if (error) return res.status(400).json({ success: false, message: error });
+
     const updates = [];
     const values = [];
     const addUpdate = (column, value) => {
       values.push(value);
       updates.push(`${column} = $${values.length}`);
     };
+    for (const [column, value] of fieldUpdates) addUpdate(column, value);
 
-    if (name) addUpdate('name', name.trim());
-    if (email) addUpdate('email', email.trim().toLowerCase());
-    if (phone !== undefined) addUpdate('phone', phone);
-    if (bio !== undefined) addUpdate('bio', bio);
+    const { password } = req.body || {};
     if (password) {
-      if (password.length < 6) {
+      if (String(password).length < 6) {
         return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
       }
-      addUpdate('password', await bcrypt.hash(password, 10));
+      addUpdate('password', await bcrypt.hash(String(password), 10));
     }
+
+    let uploadedAvatarUrl = null;
+    if (req.file) {
+      try {
+        const uploaded = await uploadImageBuffer(
+          req.file.buffer,
+          `staynest/avatars/${req.user.id}`
+        );
+        uploadedAvatarUrl = uploaded.url;
+        addUpdate('avatar', uploadedAvatarUrl);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: 'Profile photo upload is unavailable right now. Your other changes were not saved.',
+        });
+      }
+    }
+
     if (updates.length === 0) {
       return res.status(400).json({ success: false, message: 'No profile changes were provided' });
     }
 
+    const previousAvatar = req.user.avatar;
     values.push(req.user.id);
     const { rows } = await pool.query(
       `UPDATE users SET ${updates.join(', ')}, updated_at = NOW()
        WHERE id = $${values.length}
-       RETURNING id, name, email, role, avatar, phone, bio, created_at`,
+       RETURNING id, name, email, role, avatar, phone, bio, location, languages, work, host_verified, created_at`,
       values
     );
+    // Best-effort cleanup of the replaced photo; never fail the save.
+    if (uploadedAvatarUrl && previousAvatar && previousAvatar !== uploadedAvatarUrl) {
+      deleteImageByUrl(previousAvatar, `staynest/avatars/${req.user.id}`).catch(() => {});
+    }
     res.json({ success: true, data: serializeUser(rows[0]) });
   } catch (error) {
     if (error.code === '23505') {
@@ -161,9 +192,12 @@ export const toggleFavorite = async (req, res) => {
 export const getFavorites = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar
+      `SELECT l.*, u.name AS host_name, u.email AS host_email, u.avatar AS host_avatar, u.host_verified AS host_verified,
+              u.created_at AS host_created_at, u.bio AS host_bio,
+              ${HOST_STATS_COLUMNS}
        FROM favorites f JOIN listings l ON l.id = f.listing_id
        JOIN users u ON u.id = l.host_id
+       ${hostStatsJoins()}
        WHERE f.user_id = $1 ORDER BY f.created_at DESC`,
       [req.user.id]
     );

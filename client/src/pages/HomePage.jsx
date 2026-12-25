@@ -1,17 +1,48 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import api from '../api/axios';
 import CategoryFilter from '../components/listings/CategoryFilter';
 import ListingCard from '../components/listings/ListingCard';
 import TripFitFinder from '../components/listings/TripFitFinder';
+import NeedRails from '../components/listings/NeedRails';
+import PromoCards from '../components/listings/PromoCards';
+import ActiveStayCard from '../components/bookings/ActiveStayCard';
+import CalendarPicker from '../components/listings/CalendarPicker';
 import { useSearch } from '../context/SearchContext';
 import { Search, SearchX, MapPin, CalendarDays, Users, RotateCcw } from 'lucide-react';
-import { scoreTripNeeds } from '../utils/tripFit';
+import {
+  dedupeListings,
+  emptyPreferenceCounts,
+  filterTripFitResults,
+  recordCategoryPreference,
+  recordTripFitPreferences,
+  scoreTripNeeds,
+  userPreferenceKey,
+} from '../utils/tripFit';
+import { buildLocationSuggestions } from '../utils/locationSuggestions';
+import { capsuleEnterAction, nextCapsuleSegment } from '../utils/capsuleFlow';
+import {
+  hasClassicContext,
+  initialUnifiedSearch,
+  tripFitIsActive,
+  unifiedSearchReducer,
+} from '../utils/unifiedSearch';
+import { useAuth } from '../context/AuthContext';
+import { useLocation } from 'react-router-dom';
 
 const POPULAR_DESTINATIONS = [
   'Jaipur', 'Candolim', 'Mumbai', 'Manali', 'Udaipur', 'Alleppey',
   'Bengaluru', 'Rishikesh', 'New Delhi', 'Darjeeling', 'Lonavala',
   'Gurugram', 'Mukteshwar', 'Morjim', 'Kumarakom', 'Madikeri', 'Shivpuri',
 ];
+
+const loadPreferenceCounts = (key) => {
+  try {
+    const saved = window.localStorage.getItem(`staynest:rail-prefs:${key}`);
+    return saved ? JSON.parse(saved) : emptyPreferenceCounts();
+  } catch {
+    return emptyPreferenceCounts();
+  }
+};
 
 const HomePage = () => {
   const [listings, setListings] = useState([]);
@@ -21,29 +52,61 @@ const HomePage = () => {
     searchTerm,
     setSearchTerm,
     selectedCategory,
-    resetFilters,
-    guestsCount,
+    setSelectedCategory,
     setGuestsCount,
   } = useSearch();
+  // ONE search context: Trip Fit text and the classic capsule are two
+  // editors of this state. `unified` is the applied search (drives the
+  // listings fetch); the capsule fields below are drafts that only
+  // join it on Search, so typing/picking never fires a fetch.
+  const [unified, dispatchUnified] = useReducer(
+    unifiedSearchReducer,
+    initialUnifiedSearch,
+  );
+  const tripNeeds = unified.needs;
   const [locationInput, setLocationInput] = useState(searchTerm);
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [searchError, setSearchError] = useState('');
+  const [searchHint, setSearchHint] = useState('');
+  const [guestCounts, setGuestCounts] = useState({ adults: 1, children: 0, infants: 0, pets: 0 });
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showGuestPicker, setShowGuestPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [tripNeeds, setTripNeeds] = useState(null);
-  const hasSearched = Boolean(searchTerm);
-  const [datePickerTarget, setDatePickerTarget] = useState('checkIn');
-  const [calendarMonth, setCalendarMonth] = useState(() => {
-    const today = new Date();
-    return new Date(today.getFullYear(), today.getMonth(), 1);
+  // Which capsule segment the sliding highlight sits on:
+  // 'where' | 'checkIn' | 'checkOut' | 'who' | '' (none).
+  const [activeSearchSection, setActiveSearchSection] = useState('');
+  const [highlightedSuggestion, setHighlightedSuggestion] = useState(-1);
+  const [capsuleHighlight, setCapsuleHighlight] = useState({
+    left: 0, top: 0, width: 0, height: 0, opacity: 0,
   });
+  const segmentRefs = useRef({});
+  const whereInputRef = useRef(null);
+  // True only when the Search button itself submitted the form, so an
+  // implicit submit (Enter in Where) can never trigger a search.
+  const searchIntentRef = useRef(false);
+  const [allListings, setAllListings] = useState([]);
+  const location = useLocation();
+  const [datePickerTarget, setDatePickerTarget] = useState('checkIn');
+  const { user } = useAuth();
+  const preferenceKey = userPreferenceKey(user);
+  // Recommendation signals for rail selection, persisted per user.
+  const [preferenceState, setPreferenceState] = useState(() => ({
+    key: 'guest',
+    counts: emptyPreferenceCounts(),
+  }));
+  const lastRecordedDescriptionRef = useRef('');
   const searchFormRef = useRef(null);
   const tripFitRef = useRef(null);
-  const [guestCounts, setGuestCounts] = useState({ adults: 1, children: 0, infants: 0, pets: 0 });
+  const listingsRequestRef = useRef(0);
 
+  // Applied unified context drives the fetch: category + place +
+  // guests + dates (availability) filter both Best fits and All stays
+  // server-side; Trip Fit needs rank whatever survives.
+  const { place: appliedPlace, checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests } = unified;
   useEffect(() => {
+    const requestId = ++listingsRequestRef.current;
+    const isCurrent = () => listingsRequestRef.current === requestId;
     const fetchListings = async () => {
       setLoading(true);
       setError('');
@@ -52,79 +115,332 @@ const HomePage = () => {
         if (selectedCategory && selectedCategory !== 'All') {
           params.category = selectedCategory;
         }
-        if (searchTerm) {
-          params.search = searchTerm;
+        if (appliedPlace) params.search = appliedPlace;
+        if (appliedGuests > 1) params.guests = appliedGuests;
+        if (appliedCheckIn && appliedCheckOut) {
+          params.checkIn = appliedCheckIn;
+          params.checkOut = appliedCheckOut;
         }
-        if (guestsCount > 1) {
-          params.guests = guestsCount;
-        }
-        if (checkIn && checkOut) {
-          params.checkIn = checkIn;
-          params.checkOut = checkOut;
-        }
-
         const { data } = await api.get('/listings', { params });
-        if (data.success) {
-          setListings(data.data);
+        if (isCurrent() && data.success) {
+          setListings(dedupeListings(data.data));
         }
       } catch (err) {
+        if (!isCurrent()) return;
         console.error('Failed to load listings:', err);
         setError('Could not retrieve properties. Make sure the backend server is running.');
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     };
 
     fetchListings();
-  }, [selectedCategory, searchTerm, guestsCount, checkIn, checkOut]);
+  }, [selectedCategory, appliedPlace, appliedCheckIn, appliedCheckOut, appliedGuests]);
 
+  // Keep the shared SearchContext (navbar / category strip) and the
+  // unified category in step without either owning the other.
   useEffect(() => {
-    const closeGuestPicker = (event) => {
-      if (showGuestPicker && searchFormRef.current && !searchFormRef.current.contains(event.target)) {
+    if (unified.category !== selectedCategory) {
+      dispatchUnified({ type: 'categorySelected', category: selectedCategory });
+    }
+  }, [selectedCategory, unified.category]);
+
+  // Prefill capsule drafts when the context changes from the Trip Fit
+  // side (parsed place/dates/guests, understood-card edits, clears).
+  // Classic Search writes the same values back, so this is a no-op
+  // then. Render-phase adjustment (same pattern as preferenceState
+  // below) instead of effects.
+  const [lastApplied, setLastApplied] = useState({
+    place: '', checkIn: '', checkOut: '', guests: 1,
+  });
+  if (lastApplied.place !== appliedPlace
+    || lastApplied.checkIn !== appliedCheckIn
+    || lastApplied.checkOut !== appliedCheckOut
+    || lastApplied.guests !== appliedGuests) {
+    setLastApplied({
+      place: appliedPlace,
+      checkIn: appliedCheckIn,
+      checkOut: appliedCheckOut,
+      guests: appliedGuests,
+    });
+    setLocationInput(appliedPlace);
+    setCheckIn(appliedCheckIn);
+    setCheckOut(appliedCheckOut);
+    setGuestCounts((current) => (
+      current.adults + current.children === appliedGuests
+        ? current
+        : { ...current, adults: appliedGuests, children: 0 }
+    ));
+  }
+
+  // Mirror the applied context into the shared SearchContext for the
+  // navbar/category strip.
+  useEffect(() => {
+    setGuestsCount(appliedGuests);
+    setSearchTerm(appliedPlace);
+  }, [appliedGuests, appliedPlace, setGuestsCount, setSearchTerm]);
+
+  // Unfiltered listings power the need-based rails, independent of search.
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/listings')
+      .then(({ data }) => {
+        if (!cancelled && data.success) setAllListings(dedupeListings(data.data));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // This user's persisted recommendation signals (guest bucket when
+  // logged out); each account keeps its own, so rows differ per user.
+  // Reload synchronously when the signed-in user changes.
+  if (preferenceState.key !== preferenceKey) {
+    setPreferenceState({ key: preferenceKey, counts: loadPreferenceCounts(preferenceKey) });
+  }
+  const preferenceCounts = preferenceState.counts;
+
+  const savePreferenceCounts = (update) => {
+    setPreferenceState((current) => {
+      const next = update(current.counts);
+      try {
+        window.localStorage.setItem(
+          `staynest:rail-prefs:${preferenceKey}`,
+          JSON.stringify(next),
+        );
+      } catch { /* storage unavailable — signals just won't persist */ }
+      return { key: preferenceKey, counts: next };
+    });
+  };
+
+  const recordCategorySignal = (categoryId) => {
+    savePreferenceCounts((current) => recordCategoryPreference(current, categoryId));
+  };
+
+  // Record each distinct Trip Fit description once (chip edits republish
+  // the same description and should not inflate the counts).
+  const handleNeedsChange = (needs) => {
+    dispatchUnified({ type: 'needsEdited', needs });
+    const description = needs?.description?.trim();
+    const recordKey = description ? `${preferenceKey}:${description}` : '';
+    if (needs && description && recordKey !== lastRecordedDescriptionRef.current) {
+      lastRecordedDescriptionRef.current = recordKey;
+      savePreferenceCounts((current) => recordTripFitPreferences(current, needs));
+    }
+  };
+
+  // Navbar mini-pill links here with #trip-fit to focus the hero prompt.
+  useEffect(() => {
+    if (location.hash === '#trip-fit') tripFitRef.current?.focusEditor();
+  }, [location.hash]);
+
+  // Clicking outside the capsule closes every popover and clears the
+  // sliding highlight.
+  useEffect(() => {
+    const closeSearchPopovers = (event) => {
+      if (searchFormRef.current && !searchFormRef.current.contains(event.target)) {
         setShowGuestPicker(false);
+        setShowDatePicker(false);
+        setShowSuggestions(false);
+        setHighlightedSuggestion(-1);
+        setActiveSearchSection('');
       }
     };
 
-    document.addEventListener('mousedown', closeGuestPicker);
-    return () => document.removeEventListener('mousedown', closeGuestPicker);
-  }, [showGuestPicker]);
+    document.addEventListener('mousedown', closeSearchPopovers);
+    return () => document.removeEventListener('mousedown', closeSearchPopovers);
+  }, []);
 
-  const handleSearch = (event) => {
-    event.preventDefault();
+  // Measure the active segment and slide the highlight pill to it.
+  // Deliberately simple: the pill is always mounted with its
+  // transform/width/height transition always enabled, so changing
+  // the measured rect is all it takes for the browser to glide it
+  // from segment to segment. When no segment is active it rests
+  // (invisible) on Where, so its first appearance is a fade in
+  // place rather than a slide in from the corner. Re-measures on
+  // window resize so it stays glued at any viewport width.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const segment = segmentRefs.current[activeSearchSection || 'where'];
+      if (!segment) return;
+      setCapsuleHighlight({
+        left: segment.offsetLeft,
+        top: segment.offsetTop,
+        width: segment.offsetWidth,
+        height: segment.offsetHeight,
+        opacity: activeSearchSection ? 1 : 0,
+      });
+    };
+
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [activeSearchSection]);
+
+  // Move the capsule highlight to a segment and open its picker.
+  // activeSearchSection changes directly from the old segment to the
+  // new one (never through ''), so the mounted pill glides across.
+  const advanceToSegment = (next, hint = '') => {
+    if (!next) return;
+    setSearchHint(hint);
     setSearchError('');
-
-    if ((checkIn && !checkOut) || (!checkIn && checkOut)) {
-      setSearchError('Select both check-in and check-out dates.');
-      return;
+    setHighlightedSuggestion(-1);
+    if (next === 'where') {
+      setShowDatePicker(false);
+      setShowGuestPicker(false);
+      setShowSuggestions(true);
+    } else if (next === 'checkIn' || next === 'checkOut') {
+      setShowSuggestions(false);
+      setDatePickerTarget(next);
+      setShowDatePicker(true);
+      setShowGuestPicker(false);
+    } else if (next === 'who') {
+      setShowSuggestions(false);
+      setShowDatePicker(false);
+      setShowGuestPicker(true);
     }
-
-    if (checkIn && checkOut && checkIn >= checkOut) {
-      setSearchError('Check-out must be after check-in.');
-      return;
-    }
-
-    setShowGuestPicker(false);
-    setShowDatePicker(false);
-    setSearchTerm(locationInput.trim());
-    setShowSuggestions(false);
+    setActiveSearchSection(next);
+    // Focus the segment so keyboard flow continues from the segment
+    // the pill slid to (the input for Where, buttons elsewhere).
+    requestAnimationFrame(() => {
+      if (next === 'where') {
+        whereInputRef.current?.focus?.({ preventScroll: true });
+      } else {
+        segmentRefs.current[next]?.focus?.({ preventScroll: true });
+      }
+    });
   };
 
-  const locationSuggestions = POPULAR_DESTINATIONS.filter((destination) =>
-    destination.toLowerCase().includes(locationInput.trim().toLowerCase())
-  ).slice(0, 6);
+  // Classic search accepts any partial input: place only, dates
+  // only, guests only, or any combination. Empty everything shows
+  // all listings. The glide still advances segment to segment as
+  // each input completes, but nothing gates the Search button.
+  const submitSearch = () => {
+    if (checkIn && checkOut && checkIn >= checkOut) {
+      advanceToSegment('checkOut', 'Check-out must be after check-in');
+      return false;
+    }
+    setSearchError('');
+    setSearchHint('');
+    setShowGuestPicker(false);
+    setShowDatePicker(false);
+    setShowSuggestions(false);
+    setHighlightedSuggestion(-1);
+    // Refines the unified search — Trip Fit needs are kept, so e.g.
+    // beach needs + Jaipur place re-rank Jaipur stays by those needs.
+    dispatchUnified({
+      type: 'classicSubmitted',
+      place: locationInput.trim(),
+      checkIn,
+      checkOut,
+      guests: totalGuests,
+    });
+    setActiveSearchSection('');
+    return true;
+  };
+
+  const clearClassicSearch = () => {
+    dispatchUnified({ type: 'clearClassic' });
+    setLocationInput('');
+    setCheckIn('');
+    setCheckOut('');
+    setGuestCounts({ adults: 1, children: 0, infants: 0, pets: 0 });
+    setSearchHint('');
+    setSearchError('');
+    setShowGuestPicker(false);
+    setShowDatePicker(false);
+    setShowSuggestions(false);
+    setHighlightedSuggestion(-1);
+    setActiveSearchSection('');
+  };
+
+  const clearDates = () => {
+    dispatchUnified({ type: 'contextEdited', checkIn: '', checkOut: '' });
+    setCheckIn('');
+    setCheckOut('');
+  };
+
+  // Form submit only searches when the Search button asked for it.
+  // An implicit submit (Enter in Where) confirms that segment and
+  // glides to the next one instead of showing results.
+  const handleSearch = (event) => {
+    event.preventDefault();
+    const fromSearchButton = searchIntentRef.current;
+    searchIntentRef.current = false;
+    if (!fromSearchButton && activeSearchSection && activeSearchSection !== 'who') {
+      advanceToSegment(nextCapsuleSegment(activeSearchSection));
+      return;
+    }
+    submitSearch();
+  };
+
+  // Autocomplete from the loaded listings: cities, areas and titles.
+  const locationSuggestions = useMemo(
+    () => buildLocationSuggestions(
+      allListings.length ? allListings : listings,
+      locationInput,
+      POPULAR_DESTINATIONS,
+    ),
+    [allListings, listings, locationInput],
+  );
+
+  // Picking a place fills Where and slides the capsule to When.
+  const selectLocationSuggestion = (suggestion) => {
+    setLocationInput(suggestion.value);
+    advanceToSegment('checkIn');
+  };
+
+  // Enter in Where confirms the typed place (free text like "Jaipur"
+  // included) and glides to When — it never runs the search.
+  const confirmWhere = () => {
+    setLocationInput(locationInput.trim());
+    advanceToSegment('checkIn');
+  };
+
+  const handleWhereKeyDown = (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setShowSuggestions(true);
+      setHighlightedSuggestion((current) => {
+        if (!locationSuggestions.length) return -1;
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        return (current + delta + locationSuggestions.length) % locationSuggestions.length;
+      });
+    } else if (event.key === 'Enter') {
+      // Always swallow Enter here: it confirms Where and glides to
+      // When. Letting it submit the form searched immediately and
+      // cleared the highlight before any glide could be seen.
+      if (event.nativeEvent?.isComposing) return;
+      event.preventDefault();
+      const action = capsuleEnterAction({
+        section: 'where',
+        hasHighlightedSuggestion: showSuggestions && highlightedSuggestion >= 0
+          && Boolean(locationSuggestions[highlightedSuggestion]),
+      });
+      if (action.type === 'select-suggestion') {
+        selectLocationSuggestion(locationSuggestions[highlightedSuggestion]);
+      } else {
+        confirmWhere();
+      }
+    } else if (event.key === 'Escape') {
+      setShowSuggestions(false);
+      setHighlightedSuggestion(-1);
+    }
+  };
 
   const totalGuests = guestCounts.adults + guestCounts.children;
-  const activeSearchSection = showSuggestions
-    ? 'where'
-    : showDatePicker
-      ? datePickerTarget
-      : showGuestPicker
-        ? 'who'
-        : '';
+  const prefersReducedMotion = typeof window !== 'undefined'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const updateGuestCount = (type, change) => {
+    setSearchHint('');
     setGuestCounts((current) => {
       const minimum = type === 'adults' ? 1 : 0;
+      // Adults + children cap at 16; infants and pets are counted
+      // separately (capped at 5 each) and don't use guest spots.
+      if (change > 0 && (type === 'adults' || type === 'children')
+        && current.adults + current.children >= 16) return current;
+      if (change > 0 && (type === 'infants' || type === 'pets')
+        && current[type] >= 5) return current;
       const updated = { ...current, [type]: Math.max(minimum, current[type] + change) };
       setGuestsCount(updated.adults + updated.children);
       return updated;
@@ -140,363 +456,596 @@ const HomePage = () => {
     });
   };
 
-  const selectDate = (date) => {
-    const value = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, '0'),
-      String(date.getDate()).padStart(2, '0'),
-    ].join('-');
-
+  const selectDate = (value) => {
     if (datePickerTarget === 'checkIn') {
       setCheckIn(value);
       if (checkOut && value >= checkOut) setCheckOut('');
-      setDatePickerTarget('checkOut');
-    } else {
-      if (!checkIn || value > checkIn) {
-        setCheckOut(value);
-        setShowDatePicker(false);
-        setShowGuestPicker(true);
-      }
+      advanceToSegment('checkOut');
+    } else if (!checkIn || value > checkIn) {
+      setCheckOut(value);
+      advanceToSegment('who');
     }
   };
 
-  const calendarDays = (() => {
-    const firstDay = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
-    const start = new Date(firstDay);
-    start.setDate(1 - firstDay.getDay());
-    return Array.from({ length: 42 }, (_, index) => {
-      const date = new Date(start);
-      date.setDate(start.getDate() + index);
-      return date;
-    });
-  })();
-
-  const todayValue = new Date().toISOString().slice(0, 10);
   const rankedListings = useMemo(() => {
     if (!tripNeeds || (!tripNeeds.requirements?.length && !tripNeeds.budgetPerNight)) return listings;
     const originalOrder = new Map(listings.map((listing, index) => [listing._id, index]));
-    return [...listings].sort((left, right) => {
+    // 0% stays are hidden; beachfront searches hard-filter to beach evidence when available.
+    return filterTripFitResults(listings, tripNeeds).sort((left, right) => {
       const leftFit = scoreTripNeeds(left, tripNeeds);
       const rightFit = scoreTripNeeds(right, tripNeeds);
-      return rightFit.matchedCount - leftFit.matchedCount
-        || rightFit.score - leftFit.score
+      return rightFit.score - leftFit.score
+        || rightFit.matchedCount - leftFit.matchedCount
         || originalOrder.get(left._id) - originalOrder.get(right._id);
     });
   }, [listings, tripNeeds]);
 
-  return (
-    <div>
-      {!hasSearched && (
-        <section
-          className="relative flex min-h-[430px] items-center justify-center overflow-hidden bg-cover bg-center px-4 pb-24 pt-16 sm:min-h-[500px]"
-          style={{ backgroundImage: "url('/home-hero.png')" }}
-        >
-          <div className="absolute inset-0 bg-slate-950/20" />
-          <div className="relative z-10 w-full max-w-4xl text-center">
-            <h1 className="mb-8 text-4xl font-extrabold tracking-tight text-white drop-shadow-lg sm:text-6xl">
-              Stay Somewhere Extraordinary Today.
-            </h1>
-          </div>
-          <div className="absolute bottom-0 left-0 right-0 h-16 bg-white [clip-path:ellipse(75%_55%_at_50%_100%)]" />
-        </section>
-      )}
+  const tripFitActive = tripFitIsActive(tripNeeds);
 
-      {/* Main Content Area */}
-      <main className={`relative z-20 mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8 ${hasSearched ? 'pt-6' : ''}`}>
-        <form
-          ref={searchFormRef}
-          onSubmit={handleSearch}
-          className={`relative ${hasSearched ? '' : '-mt-16'} mb-7 rounded-3xl border border-slate-200 bg-slate-100 p-2 shadow-xl shadow-slate-900/15 md:rounded-full`}
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-2 left-2 top-2 z-0 hidden rounded-full bg-white shadow-md ring-1 ring-slate-200 transition-[left,width] duration-500 ease-in-out md:block"
-            style={{
-              left: activeSearchSection === 'where'
-                ? '0.5rem'
-                : activeSearchSection === 'checkIn'
-                  ? '29%'
-                  : activeSearchSection === 'checkOut'
-                    ? '50%'
-                    : activeSearchSection === 'who'
-                      ? '71%'
-                      : '0.5rem',
-              width: activeSearchSection === 'where'
-                ? '28%'
-                : activeSearchSection === 'who'
-                  ? '16%'
-                  : '20%',
+  // Trip Fit explicit context (place/dates/guests from the text, or
+  // understood-card edits) joins the same unified state the capsule
+  // edits — absent fields keep their current values.
+  const handleTripContext = (explicit) => {
+    dispatchUnified({
+      type: 'tripFitParsed',
+      place: explicit.place,
+      checkIn: explicit.checkIn,
+      checkOut: explicit.checkOut,
+      guests: explicit.guests,
+    });
+  };
+
+  const handleContextEdit = (patch) => {
+    dispatchUnified({ type: 'contextEdited', ...patch });
+  };
+
+  const handleClearTripFit = () => {
+    dispatchUnified({ type: 'clearTripFit' });
+  };
+
+  const handleClearAll = () => {
+    dispatchUnified({ type: 'clearAll' });
+    setLocationInput('');
+    setCheckIn('');
+    setCheckOut('');
+    setGuestCounts({ adults: 1, children: 0, infants: 0, pets: 0 });
+  };
+
+  const datesApplied = Boolean(appliedCheckIn && appliedCheckOut);
+  const formatShortDate = (value) => new Date(`${value}T00:00:00`)
+    .toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const datesLabel = datesApplied
+    ? `${formatShortDate(appliedCheckIn)} → ${formatShortDate(appliedCheckOut)}`
+    : '';
+
+  const promoCards = (
+    <PromoCards
+      onBrowseBeach={() => {
+        setSelectedCategory('Beachfront');
+        dispatchUnified({ type: 'categorySelected', category: 'Beachfront' });
+        recordCategorySignal('Beachfront');
+        // Idle: the stays grid is the results section. Trip Fit active:
+        // category browsing happens in the all-stays grid below the
+        // filter row, so scroll there instead of back to Best fits.
+        document.getElementById(tripFitActive ? 'all-stays' : 'trip-results')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }}
+      onApplyQuery={(query) => tripFitRef.current?.applyQuery(query)}
+      onDescribeTrip={() => tripFitRef.current?.focusEditor()}
+    />
+  );
+
+  const classicSearch = (
+    <section aria-label="Classic search and filters">
+  <p className="mb-2.5 text-sm font-medium text-slate-500">
+    Prefer the classic way?
+  </p>
+  <form
+    ref={searchFormRef}
+    onSubmit={handleSearch}
+    className="relative rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 md:rounded-full"
+  >
+    <div
+      className="relative grid grid-cols-1 items-center md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
+    >
+      {/* Sliding highlight: one pill that glides between segments as
+          each input completes (Where -> When -> Check out -> Who). */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 z-0 rounded-full bg-slate-200/80 ring-1 ring-slate-300/60"
+        style={{
+          transform: `translateX(${capsuleHighlight.left}px) translateY(${capsuleHighlight.top}px)`,
+          width: capsuleHighlight.width,
+          height: capsuleHighlight.height,
+          opacity: capsuleHighlight.opacity,
+          transition: prefersReducedMotion
+            ? 'none'
+            : 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1), '
+              + 'width 600ms cubic-bezier(0.22, 1, 0.36, 1), '
+              + 'height 600ms cubic-bezier(0.22, 1, 0.36, 1), '
+              + 'opacity 200ms ease',
+        }}
+      />
+      <div
+        ref={(element) => { segmentRefs.current.where = element; }}
+        className="relative z-10 min-w-0"
+      >
+      <label className="relative flex cursor-text items-center gap-3 rounded-full px-5 py-3">
+        <MapPin className={`h-6 w-6 shrink-0 ${activeSearchSection === 'where' ? 'text-rose-500' : 'text-slate-600'}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-semibold text-slate-900">Where</span>
+          <input
+            ref={whereInputRef}
+            type="text"
+            role="combobox"
+            aria-expanded={showSuggestions}
+            aria-controls="where-suggestions"
+            aria-activedescendant={
+              highlightedSuggestion >= 0
+                ? `where-suggestion-${highlightedSuggestion}`
+                : undefined
+            }
+            aria-autocomplete="list"
+            autoComplete="off"
+            value={locationInput}
+            onChange={(event) => {
+              setLocationInput(event.target.value);
+              setSearchHint('');
+              setShowSuggestions(true);
+              setHighlightedSuggestion(-1);
+              setActiveSearchSection('where');
             }}
+            onFocus={() => {
+              setShowSuggestions(true);
+              setShowDatePicker(false);
+              setShowGuestPicker(false);
+              setActiveSearchSection('where');
+            }}
+            onKeyDown={handleWhereKeyDown}
+            placeholder="Where are you going?"
+            className="w-full bg-transparent text-base text-slate-700 outline-none placeholder:text-slate-500"
           />
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] items-center">
-            <label className="relative z-10 flex min-w-0 items-center gap-3 rounded-full border-b border-slate-200 bg-transparent px-5 py-3.5 md:border-b-0 md:border-r">
-              <MapPin className={`h-6 w-6 shrink-0 ${activeSearchSection === 'where' ? 'text-rose-500' : 'text-slate-500'}`} />
-              <span className="min-w-0">
-                <span className="block text-xs font-bold text-slate-800">Where</span>
-                <input
-                  type="text"
-                  value={locationInput}
-                  onChange={(event) => setLocationInput(event.target.value)}
-                  onFocus={() => {
-                    setShowSuggestions(true);
-                    setShowDatePicker(false);
-                    setShowGuestPicker(false);
+        </span>
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+      </label>
+        {showSuggestions && (
+          <div
+            id="where-suggestions"
+            role="listbox"
+            aria-label="Place suggestions"
+            className="absolute left-0 top-[calc(100%+14px)] z-40 w-[min(420px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl"
+          >
+            {locationSuggestions.length > 0 ? (
+              locationSuggestions.map((suggestion, index) => (
+                <button
+                  key={suggestion.id}
+                  id={`where-suggestion-${index}`}
+                  role="option"
+                  aria-selected={index === highlightedSuggestion}
+                  type="button"
+                  onMouseDown={(event) => {
+                    // preventDefault keeps focus off the input and
+                    // stopPropagation keeps the document outside-click
+                    // handler from clearing the active segment, so
+                    // the pill glides where -> when without blinking.
+                    event.preventDefault();
+                    event.stopPropagation();
+                    selectLocationSuggestion(suggestion);
                   }}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                  placeholder="Where are you going?"
-                  className="w-full bg-transparent text-base text-slate-700 outline-none placeholder:text-slate-400"
-                />
-                {showSuggestions && locationSuggestions.length > 0 && (
-                  <div className="absolute left-12 right-3 top-full z-30 mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-                    {locationSuggestions.map((destination) => (
-                      <button
-                        key={destination}
-                        type="button"
-                        onMouseDown={() => {
-                          setLocationInput(destination);
-                          setShowSuggestions(false);
-                          setDatePickerTarget('checkIn');
-                          setShowDatePicker(true);
-                          setShowGuestPicker(false);
-                        }}
-                        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
-                      >
-                        <MapPin className="h-4 w-4 text-rose-500" />
-                        {destination}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </span>
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                setDatePickerTarget('checkIn');
-                setShowDatePicker(true);
-                setShowGuestPicker(false);
-                setShowSuggestions(false);
-              }}
-              className="relative z-10 flex min-w-0 items-center gap-3 rounded-full border-b border-slate-200 bg-transparent px-5 py-3.5 text-left md:border-b-0 md:border-r"
-            >
-              <CalendarDays className={`h-6 w-6 shrink-0 ${activeSearchSection === 'checkIn' ? 'text-rose-500' : 'text-slate-500'}`} />
-              <span className="min-w-0">
-                <span className="block text-xs font-bold text-slate-800">When</span>
-                <span className="block text-base text-slate-700">{formatDateLabel(checkIn, 'Add dates')}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDatePickerTarget(checkIn ? 'checkOut' : 'checkIn');
-                setShowDatePicker(true);
-                setShowGuestPicker(false);
-                setShowSuggestions(false);
-              }}
-              className="relative z-10 flex min-w-0 items-center gap-3 rounded-full border-b border-slate-200 bg-transparent px-5 py-3.5 text-left md:border-b-0 md:border-r"
-            >
-              <CalendarDays className={`h-6 w-6 shrink-0 ${activeSearchSection === 'checkOut' ? 'text-rose-500' : 'text-slate-500'}`} />
-              <span className="min-w-0">
-                <span className="block text-xs font-bold text-slate-800">Check out</span>
-                <span className="block text-base text-slate-700">{formatDateLabel(checkOut, 'Add dates')}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowGuestPicker((open) => !open);
-                setShowDatePicker(false);
-                setShowSuggestions(false);
-              }}
-              className="relative z-10 flex min-w-0 items-center gap-3 rounded-full bg-transparent px-5 py-3.5 text-left"
-            >
-              <Users className={`h-6 w-6 shrink-0 ${activeSearchSection === 'who' ? 'text-rose-500' : 'text-slate-500'}`} />
-              <span className="min-w-0">
-                <span className="block text-xs font-bold text-slate-800">Who</span>
-                <span className="block text-base text-slate-700">{totalGuests} guest{totalGuests === 1 ? '' : 's'}</span>
-              </span>
-            </button>
-            <button
-              type="submit"
-              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 md:mr-3 md:w-auto md:justify-self-start md:rounded-full"
-            >
-              <Search className="w-4 h-4" />
-              Search
-            </button>
-          </div>
-          {showDatePicker && (
-            <div className="absolute left-1/2 top-full z-40 mt-3 w-[min(680px,calc(100vw-2rem))] -translate-x-1/2 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
-              <div className="mx-auto mb-5 flex max-w-sm rounded-full bg-slate-100 p-1 text-center text-sm font-semibold">
-                <span className="flex-1 rounded-full bg-white px-4 py-2 shadow-sm">Dates</span>
-                <span className="flex-1 px-4 py-2 text-slate-500">Flexible</span>
-              </div>
-              <div className="mb-4 flex items-center justify-between">
-                <button
-                  type="button"
-                  disabled={calendarMonth <= new Date(new Date().getFullYear(), new Date().getMonth(), 1)}
-                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
-                  className="rounded-full px-3 py-1 text-xl text-slate-600 disabled:opacity-20"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }}
+                  onMouseEnter={() => setHighlightedSuggestion(index)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ${
+                    index === highlightedSuggestion ? 'bg-slate-100' : 'hover:bg-slate-50'
+                  }`}
                 >
-                  ‹
-                </button>
-                <h3 className="text-lg font-bold text-slate-800">
-                  {calendarMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}
-                  className="rounded-full px-3 py-1 text-xl text-slate-600"
-                >
-                  ›
-                </button>
-              </div>
-              <div className="grid grid-cols-7 gap-y-2 text-center text-sm">
-                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => (
-                  <span key={`${day}-${index}`} className="py-1 font-semibold text-slate-500">{day}</span>
-                ))}
-                {calendarDays.map((date) => {
-                  const value = [
-                    date.getFullYear(),
-                    String(date.getMonth() + 1).padStart(2, '0'),
-                    String(date.getDate()).padStart(2, '0'),
-                  ].join('-');
-                  const disabled = value < todayValue || (datePickerTarget === 'checkOut' && (!checkIn || value <= checkIn));
-                  const selected = value === checkIn || value === checkOut;
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={disabled || date.getMonth() !== calendarMonth.getMonth()}
-                      onClick={() => selectDate(date)}
-                      className={`mx-auto h-10 w-10 rounded-full text-sm ${
-                        selected ? 'bg-rose-500 font-bold text-white' : 'text-slate-700 hover:bg-rose-50'
-                      } ${date.getMonth() !== calendarMonth.getMonth() ? 'invisible' : ''} disabled:cursor-not-allowed disabled:opacity-30`}
-                    >
-                      {date.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                {['Exact dates', '± 1 day', '± 2 days', '± 3 days', '± 7 days', '± 14 days'].map((option, index) => (
-                  <span key={option} className={`rounded-full border px-3 py-2 text-xs ${index === 0 ? 'border-slate-800' : 'border-slate-200 text-slate-600'}`}>
-                    {option}
+                  <MapPin className="h-4 w-4 shrink-0 text-rose-500" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-slate-800">
+                      {suggestion.label}
+                    </span>
+                    <span className="block truncate text-xs text-slate-500">
+                      {suggestion.sublabel}
+                    </span>
                   </span>
-                ))}
-              </div>
-            </div>
-          )}
-          {showGuestPicker && (
-            <div className="absolute right-8 top-full z-40 mt-3 w-80 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
-              {[
-                ['adults', 'Adults', 'Ages 13 or above'],
-                ['children', 'Children', 'Ages 2–12'],
-                ['infants', 'Infants', 'Under 2'],
-                ['pets', 'Pets', 'Service animals welcome'],
-              ].map(([type, title, description]) => (
-                <div key={type} className="flex items-center justify-between border-b border-slate-100 py-4 last:border-0">
-                  <div>
-                    <p className="text-base font-semibold text-slate-900">{title}</p>
-                    <p className="text-sm text-slate-500">{description}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => updateGuestCount(type, -1)}
-                      disabled={guestCounts[type] === (type === 'adults' ? 1 : 0)}
-                      className="h-8 w-8 rounded-full border border-slate-300 text-lg text-slate-600 disabled:opacity-40"
-                    >
-                      -
-                    </button>
-                    <span className="w-4 text-center text-sm">{guestCounts[type]}</span>
-                    <button
-                      type="button"
-                      onClick={() => updateGuestCount(type, 1)}
-                      className="h-8 w-8 rounded-full border border-slate-300 text-lg text-slate-600"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {searchError && <p className="px-4 pt-2 text-xs font-medium text-rose-500">{searchError}</p>}
-        </form>
-
-        <button
-          type="button"
-          onClick={() => tripFitRef.current?.openEditor()}
-          className="-mt-4 mb-5 inline-flex items-center gap-1.5 px-2 py-1 text-sm font-semibold text-slate-700 transition hover:text-rose-600"
-        >
-          <span aria-hidden="true">✨</span>
-          <span>Not sure? Describe your trip</span>
-        </button>
-
-        {/* Horizontal Category Carousel */}
-        <CategoryFilter />
-
-        {searchTerm && (
-          <div className="mb-6 flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-3 rounded-2xl">
-            <span className="text-sm text-slate-700">
-              Showing results for: <span className="font-semibold text-slate-900">"{searchTerm}"</span>
-            </span>
-            <button
-              onClick={resetFilters}
-              className="flex items-center space-x-1 text-xs font-semibold text-rose-500 hover:text-rose-600 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Clear search</span>
-            </button>
+                </button>
+              ))
+            ) : (
+              <p className="px-3 py-2.5 text-sm text-slate-500">
+                No places match “{locationInput.trim()}”
+              </p>
+            )}
           </div>
         )}
-
-        <TripFitFinder ref={tripFitRef} onNeedsChange={setTripNeeds} />
-
-        {/* Loading Skeleton */}
-        {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 sm:gap-8">
-            {[...Array(8)].map((_, i) => (
-              <div key={i} className="animate-pulse space-y-3">
-                <div className="aspect-square bg-slate-200 rounded-2xl w-full" />
-                <div className="h-4 bg-slate-200 rounded w-3/4" />
-                <div className="h-3 bg-slate-200 rounded w-1/2" />
-                <div className="h-4 bg-slate-200 rounded w-1/3" />
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div className="py-20 text-center">
-            <p className="text-rose-500 font-medium mb-3">{error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 bg-slate-900 text-white text-sm font-semibold rounded-xl"
-            >
-              Retry
-            </button>
-          </div>
-        ) : listings.length === 0 ? (
-          <div className="py-24 text-center max-w-md mx-auto">
-            <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-400 mb-4">
-              <SearchX className="w-8 h-8" />
+      </div>
+      <button
+        type="button"
+        ref={(element) => { segmentRefs.current.checkIn = element; }}
+        onClick={() => {
+          setDatePickerTarget('checkIn');
+          setShowDatePicker(true);
+          setShowGuestPicker(false);
+          setShowSuggestions(false);
+          setActiveSearchSection('checkIn');
+        }}
+        className="relative z-10 flex min-w-0 items-center gap-3 rounded-full px-5 py-3 text-left outline-none"
+      >
+        <CalendarDays className={`h-6 w-6 shrink-0 ${activeSearchSection === 'checkIn' ? 'text-rose-500' : 'text-slate-600'}`} />
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold text-slate-900">When</span>
+          <span className={`block truncate text-base ${checkIn ? 'text-slate-700' : 'text-slate-500'}`}>{formatDateLabel(checkIn, 'Add dates')}</span>
+        </span>
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+      </button>
+      <button
+        type="button"
+        ref={(element) => { segmentRefs.current.checkOut = element; }}
+        onClick={() => {
+          const target = checkIn ? 'checkOut' : 'checkIn';
+          setDatePickerTarget(target);
+          setShowDatePicker(true);
+          setShowGuestPicker(false);
+          setShowSuggestions(false);
+          setActiveSearchSection(target);
+        }}
+        className="relative z-10 flex min-w-0 items-center gap-3 rounded-full px-5 py-3 text-left outline-none"
+      >
+        <CalendarDays className={`h-6 w-6 shrink-0 ${activeSearchSection === 'checkOut' ? 'text-rose-500' : 'text-slate-600'}`} />
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold text-slate-900">Check out</span>
+          <span className={`block truncate text-base ${checkOut ? 'text-slate-700' : 'text-slate-500'}`}>{formatDateLabel(checkOut, 'Add dates')}</span>
+        </span>
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+      </button>
+      <button
+        type="button"
+        ref={(element) => { segmentRefs.current.who = element; }}
+        onClick={() => {
+          if (showGuestPicker) {
+            setSearchHint('');
+            setShowGuestPicker(false);
+            setActiveSearchSection('who');
+          } else {
+            setActiveSearchSection('who');
+            setShowGuestPicker(true);
+          }
+          setShowDatePicker(false);
+          setShowSuggestions(false);
+        }}
+        onKeyDown={(event) => {
+          // Enter on Who searches with whatever inputs are filled
+          // (partial is fine). Stop the button's own Enter-click
+          // toggling the picker.
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            submitSearch();
+          }
+        }}
+        className="relative z-10 flex min-w-0 items-center gap-3 rounded-full px-5 py-3 text-left outline-none"
+      >
+        <Users className={`h-6 w-6 shrink-0 ${activeSearchSection === 'who' ? 'text-rose-500' : 'text-slate-600'}`} />
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold text-slate-900">Who</span>
+          <span className="block truncate text-base text-slate-700">{totalGuests} guest{totalGuests === 1 ? '' : 's'}</span>
+        </span>
+      </button>
+      <button
+        type="submit"
+        onClick={() => { searchIntentRef.current = true; }}
+        aria-describedby={searchHint ? 'capsule-search-hint' : undefined}
+        className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 md:mr-3 md:w-auto md:justify-self-start md:rounded-full"
+      >
+        <Search className="w-4 h-4" />
+        Search
+      </button>
+    </div>
+    {showDatePicker && (
+      <CalendarPicker
+        checkIn={checkIn}
+        checkOut={checkOut}
+        target={datePickerTarget}
+        onSelect={selectDate}
+        className="absolute left-1/2 top-full z-40 mt-3 w-[min(680px,calc(100vw-2rem))] -translate-x-1/2"
+      />
+    )}
+    {showGuestPicker && (
+      <div className="absolute right-8 top-full z-40 mt-3 w-80 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
+        {[
+          ['adults', 'Adults', 'Ages 13 or above'],
+          ['children', 'Children', 'Ages 2–12'],
+          ['infants', 'Infants', 'Under 2'],
+          ['pets', 'Pets', 'Service animals welcome'],
+        ].map(([type, title, description]) => (
+          <div key={type} className="flex items-center justify-between border-b border-slate-100 py-4 last:border-0">
+            <div>
+              <p className="text-base font-semibold text-slate-900">{title}</p>
+              <p className="text-sm text-slate-500">{description}</p>
             </div>
-            <h3 className="text-lg font-bold text-slate-900 mb-1">No exact matches found</h3>
-            <p className="text-sm text-slate-500 mb-6">
-              Try changing or clearing some of your filters or searching for another city or country.
-            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => updateGuestCount(type, -1)}
+                disabled={guestCounts[type] === (type === 'adults' ? 1 : 0)}
+                className="h-8 w-8 rounded-full border border-slate-300 text-lg text-slate-600 disabled:opacity-40"
+              >
+                -
+              </button>
+              <span className="w-4 text-center text-sm">{guestCounts[type]}</span>
+              <button
+                type="button"
+                onClick={() => updateGuestCount(type, 1)}
+                disabled={(type === 'adults' || type === 'children')
+                  ? totalGuests >= 16
+                  : guestCounts[type] >= 5}
+                aria-label={`Add ${title.toLowerCase()}`}
+                className="h-8 w-8 rounded-full border border-slate-300 text-lg text-slate-600 disabled:opacity-40"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        ))}
+        <p className="pt-3 text-xs leading-relaxed text-slate-500">
+          Up to 16 guests. Infants and pets don't count toward the guest
+          limit — mention them to your host before booking.
+        </p>
+      </div>
+    )}
+    {searchHint && (
+      <p id="capsule-search-hint" role="status" className="px-4 pt-2 text-xs font-medium text-rose-600">
+        {searchHint}
+      </p>
+    )}
+    {searchError && <p className="px-4 pt-2 text-xs font-medium text-rose-500">{searchError}</p>}
+  </form>
+
+  {/* The one and only filter row — adapts to the Trip Fit search. */}
+  <CategoryFilter
+    onCategorySelect={recordCategorySignal}
+    tripNeeds={tripNeeds
+      ? { ...tripNeeds, location: appliedPlace || null, guestCount: appliedGuests }
+      : (appliedPlace ? { location: appliedPlace, requirements: [], guestCount: appliedGuests } : null)}
+  />
+
+  {hasClassicContext(unified) && (
+    <div className="mt-4 flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-3 rounded-2xl">
+      <span className="text-sm text-slate-700">
+        Showing results for:{' '}
+        <span className="font-semibold text-slate-900">
+          {[
+            appliedPlace ? `"${appliedPlace}"` : null,
+            datesLabel || null,
+            appliedGuests > 1 ? `${appliedGuests} guests` : null,
+          ].filter(Boolean).join(' · ')}
+        </span>
+        {tripFitActive && <span className="text-slate-500"> — ranked by your Trip Fit needs</span>}
+      </span>
+      <button
+        onClick={clearClassicSearch}
+        className="flex items-center space-x-1 text-xs font-semibold text-rose-500 hover:text-rose-600 cursor-pointer"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+        <span>Clear search</span>
+      </button>
+    </div>
+  )}
+    </section>
+  );
+
+  const listingGridClass = 'grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-[15px] sm:grid-cols-[repeat(3,minmax(0,1fr))] md:grid-cols-[repeat(4,minmax(0,1fr))] lg:grid-cols-[repeat(5,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]';
+
+  const resultsSection = (
+    <section aria-label="Stays">
+  <div id="trip-results" className="mb-3 scroll-mt-28">
+    <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
+      {tripFitActive ? 'Best fits for your trip' : 'Stays across India'}
+    </h2>
+    <p className="mt-0.5 text-sm text-slate-500">
+      {tripFitActive
+        ? `${rankedListings.length} ${rankedListings.length === 1 ? 'stay matches' : 'stays match'} your trip${appliedPlace ? ` in ${appliedPlace}` : ''} — ranked by Trip Fit, best first.${datesApplied ? ` Available for ${datesLabel}.` : ' Dates not checked — add dates to see availability.'}`
+        : 'Describe your trip above and we’ll rank these for you.'}
+    </p>
+  </div>
+
+  {/* Loading Skeleton */}
+  {loading ? (
+    <div className={listingGridClass}>
+      {[...Array(12)].map((_, i) => (
+        <div key={i} className="min-w-0 animate-pulse">
+          <div className="aspect-[20/19] bg-slate-200 rounded-[20px] w-full mb-2.5" />
+          <div className={tripFitActive ? 'h-[110px]' : 'h-[60px]'}>
+            <div className="h-5 bg-slate-200 rounded w-3/4" />
+            <div className="mt-[7px] h-[13px] bg-slate-200 rounded w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  ) : error ? (
+    <div className="py-20 text-center">
+      <p className="text-rose-500 font-medium mb-3">{error}</p>
+      <button
+        onClick={() => window.location.reload()}
+        className="px-4 py-2 bg-slate-900 text-white text-sm font-semibold rounded-xl"
+      >
+        Retry
+      </button>
+    </div>
+  ) : listings.length === 0 ? (
+    <div className="py-24 text-center max-w-md mx-auto">
+      <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-400 mb-4">
+        <SearchX className="w-8 h-8" />
+      </div>
+      {tripFitActive && datesApplied ? (
+        <>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">No stays available for those dates match your trip</h3>
+          <p className="text-sm text-slate-500 mb-6">
+            Everything that fits is booked for {datesLabel}. Try different dates, or clear them to see every match.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
             <button
-              onClick={resetFilters}
+              onClick={clearDates}
               className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-full shadow-sm transition cursor-pointer"
             >
-              Show all listings
+              Clear dates
+            </button>
+            <button
+              onClick={() => tripFitRef.current?.clear()}
+              className="px-6 py-2.5 bg-white border border-slate-300 hover:border-slate-400 text-slate-800 text-sm font-semibold rounded-full shadow-sm transition cursor-pointer"
+            >
+              Clear Trip Fit
             </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-8">
-            {rankedListings.map((listing) => (
-              <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} />
-            ))}
+        </>
+      ) : (
+        <>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">No exact matches found</h3>
+          <p className="text-sm text-slate-500 mb-6">
+            Try changing or clearing some of your filters or searching for another city or country.
+          </p>
+          <button
+            onClick={clearClassicSearch}
+            className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-full shadow-sm transition cursor-pointer"
+          >
+            Show all listings
+          </button>
+        </>
+      )}
+    </div>
+  ) : rankedListings.length === 0 ? (
+    <div className="py-20 text-center max-w-md mx-auto">
+      <div className="w-16 h-16 bg-rose-50 rounded-full flex items-center justify-center mx-auto text-rose-400 mb-4">
+        <SearchX className="w-8 h-8" />
+      </div>
+      <h3 className="text-lg font-bold text-slate-900 mb-1">No stays match all of that yet</h3>
+      <p className="text-sm text-slate-500 mb-6">
+        Try removing a chip above — a slightly wider budget or one less must-have usually opens things up.
+      </p>
+      <button
+        onClick={() => tripFitRef.current?.clear()}
+        className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-full shadow-sm transition cursor-pointer"
+      >
+        Clear Trip Fit
+      </button>
+    </div>
+  ) : (
+    <div className={listingGridClass}>
+      {rankedListings.map((listing) => (
+        <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
+      ))}
+    </div>
+  )}
+    </section>
+  );
+
+  // Trip Fit results screen only: every stay (including ones Best fits
+  // hides for a 0% match), below the classic capsule + filter row.
+  // `listings` is already filtered server-side by the selected category
+  // and classic search, so the filter row above drives this grid.
+  const allStaysSection = (
+    <section aria-label="All stays">
+      <div id="all-stays" className="mb-3 scroll-mt-28">
+        <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
+          All stays
+        </h2>
+        <p className="mt-0.5 text-sm text-slate-500">
+          Every stay, unranked — use the filters above to narrow it down.
+        </p>
+      </div>
+      {loading ? (
+        <div className={listingGridClass}>
+          {[...Array(12)].map((_, i) => (
+            <div key={i} className="min-w-0 animate-pulse">
+              <div className="aspect-[20/19] bg-slate-200 rounded-[20px] w-full mb-2.5" />
+              <div className="h-[110px]">
+                <div className="h-5 bg-slate-200 rounded w-3/4" />
+                <div className="mt-[7px] h-[13px] bg-slate-200 rounded w-1/2" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <p className="py-10 text-center text-sm font-medium text-rose-500">{error}</p>
+      ) : listings.length === 0 ? (
+        <p className="py-10 text-center text-sm text-slate-500">
+          No stays match these filters yet — try another category above.
+        </p>
+      ) : (
+        <div className={listingGridClass}>
+          {listings.map((listing) => (
+            <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  return (
+    <div>
+      <ActiveStayCard />
+      {/* First screen (idle): navbar + hero + the 3 promo cards fill the
+          viewport exactly, so the first need rail starts below the fold.
+          The hero flex-grows and centres its content, distributing any
+          extra height above/below the headline group instead of leaving
+          dead space in one place; promo cards sit at the bottom on white.
+          min-h (not fixed h) so short screens grow naturally with no
+          clipping, and the sizing only applies from md up — on mobile
+          the promo cards stack and may flow below the fold.
+          Navbar is h-20 (5rem) + 1px border at the top of the page.
+          Trip Fit active: no forced height, results follow the hero. */}
+      <div className={`flex flex-col ${tripFitActive ? '' : 'md:min-h-[calc(100svh-5rem-1px)]'}`}>
+        <TripFitFinder
+          ref={tripFitRef}
+          onNeedsChange={handleNeedsChange}
+          onContextChange={handleContextEdit}
+          onParsedContext={handleTripContext}
+          context={{
+            place: appliedPlace,
+            checkIn: appliedCheckIn,
+            checkOut: appliedCheckOut,
+            guests: appliedGuests,
+          }}
+          onClearTripFit={handleClearTripFit}
+          onClearAll={handleClearAll}
+        />
+        {!tripFitActive && (
+          <div className="relative z-20 mx-auto w-full max-w-[1600px] -translate-y-[5px] px-5 pb-8 sm:px-10 xl:px-20">
+            {promoCards}
           </div>
+        )}
+      </div>
+
+      {/* Main Content Area — listing rows sit 15px apart everywhere:
+          between need rails and as the grid's gap-y. Section blocks
+          (rails / classic search / grid) keep gap-8 so headings breathe,
+          with no internal margins stacking on top.
+          Idle (screenshot arrangement): need rails -> classic search +
+          the one filter row -> stays grid (promo cards are in the first
+          screen above, nudged 5px up, pb-8 before the first rail).
+          Trip Fit active: Best fits results first -> promo cards ->
+          classic search + the one filter row -> all-stays grid. No
+          need rails on the results screen. */}
+      <main className="relative z-20 mx-auto flex max-w-[1600px] flex-col gap-8 px-5 pb-12 sm:px-10 xl:px-20">
+        {tripFitActive ? (
+          <>
+            {resultsSection}
+            {promoCards}
+            {classicSearch}
+            {allStaysSection}
+          </>
+        ) : (
+          <>
+            <NeedRails
+              listings={allListings}
+              onApplyQuery={(query) => tripFitRef.current?.applyQuery(query)}
+              userKey={preferenceKey}
+              tripNeeds={tripNeeds ? { ...tripNeeds, location: appliedPlace || null, guestCount: appliedGuests } : null}
+              preferenceCounts={preferenceCounts}
+            />
+            {classicSearch}
+            {resultsSection}
+          </>
         )}
       </main>
     </div>

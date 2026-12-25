@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Globe } from 'lucide-react';
 
 const Footer = () => {
@@ -19,7 +20,7 @@ const Footer = () => {
           <div>
             <h4 className="font-semibold text-slate-800 mb-3 text-sm">Hosting</h4>
             <ul className="space-y-2">
-              <li><a href="#" className="hover:underline">Airbnb your home</a></li>
+              <li><Link to="/become-a-host" className="hover:underline">Become a host</Link></li>
               <li><a href="#" className="hover:underline">AirCover for Hosts</a></li>
               <li><a href="#" className="hover:underline">Hosting resources</a></li>
               <li><a href="#" className="hover:underline">Community forum</a></li>
@@ -27,7 +28,7 @@ const Footer = () => {
             </ul>
           </div>
           <div>
-            <h4 className="font-semibold text-slate-800 mb-3 text-sm">Airbnb</h4>
+            <h4 className="font-semibold text-slate-800 mb-3 text-sm">Staynest</h4>
             <ul className="space-y-2">
               <li><a href="#" className="hover:underline">Newsroom</a></li>
               <li><a href="#" className="hover:underline">New features</a></li>

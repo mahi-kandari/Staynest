@@ -1,53 +1,77 @@
 import React from 'react';
 import { useSearch } from '../../context/SearchContext';
-import CategoryIllustration from './CategoryIllustration';
+import { preferredCategoryIds } from '../../utils/tripFit';
 
+// 3D clay emoji icons (client/public/emoji). Categories without a
+// dedicated emoji reuse the closest one.
 export const CATEGORIES = [
-  { id: 'All', label: 'All Places', icon: 'balloon' },
-  { id: 'Hotels', label: 'Hotels', icon: 'hotel' },
-  { id: 'Amazing Pools', label: 'Private Pools', icon: 'pool' },
-  { id: 'Beach Houses', label: 'Beach Houses', icon: 'beach' },
-  { id: 'Villas', label: 'Villas', icon: 'villa' },
-  { id: 'Mountain Cabins', label: 'Mountain Cabins', icon: 'mountain' },
-  { id: 'Plantations', label: 'Plantations', icon: 'tree' },
-  { id: 'Homestays', label: 'Homestays', icon: 'home' },
-  { id: 'Beachfront', label: 'Beachfront', icon: 'palm' },
-  { id: 'Cabins', label: 'Cabins', icon: 'mountain' },
-  { id: 'Iconic Cities', label: 'Iconic Cities', icon: 'city' },
-  { id: 'Mansions', label: 'Mansions', icon: 'villa' },
-  { id: 'Countryside', label: 'Countryside', icon: 'tree' },
-  { id: 'Trending', label: 'Trending', icon: 'sparkle' },
-  { id: 'Tiny Homes', label: 'Tiny Homes', icon: 'home' },
-  { id: 'Skiing', label: 'Skiing', icon: 'snow' },
-  { id: 'Castles', label: 'Castles', icon: 'castle' },
+  { id: 'All', label: 'All Places', emoji: '/emoji/balloon.webp' },
+  { id: 'Hotels', label: 'Hotels', emoji: '/emoji/cat-hotels.webp' },
+  { id: 'Amazing Pools', label: 'Private Pools', emoji: '/emoji/cat-private-pools.webp' },
+  { id: 'Beach Houses', label: 'Beach Houses', emoji: '/emoji/cat-beach-houses.webp' },
+  { id: 'Villas', label: 'Villas', emoji: '/emoji/cat-villas.webp' },
+  { id: 'Mountain Cabins', label: 'Mountain Cabins', emoji: '/emoji/cat-mountain-cabins.webp' },
+  { id: 'Plantations', label: 'Plantations', emoji: '/emoji/cat-plantations.webp' },
+  { id: 'Homestays', label: 'Homestays', emoji: '/emoji/cat-homestays.webp' },
+  { id: 'Beachfront', label: 'Beachfront', emoji: '/emoji/cat-beachfront.webp' },
+  { id: 'Cabins', label: 'Cabins', emoji: '/emoji/cat-cabins.webp' },
+  { id: 'Iconic Cities', label: 'Iconic Cities', emoji: '/emoji/cat-iconic-cities.webp' },
+  { id: 'Mansions', label: 'Mansions', emoji: '/emoji/cat-mansions.webp' },
+  { id: 'Countryside', label: 'Countryside', emoji: '/emoji/cat-countryside.webp' },
+  { id: 'Trending', label: 'Trending', emoji: '/emoji/balloon.webp' },
+  { id: 'Tiny Homes', label: 'Tiny Homes', emoji: '/emoji/house.webp' },
+  { id: 'Skiing', label: 'Skiing', emoji: '/emoji/cabin.webp' },
+  { id: 'Castles', label: 'Castles', emoji: '/emoji/cat-mansions.webp' },
 ];
 
-const CategoryFilter = () => {
+// Single filter row for the homepage. When a Trip Fit search is active,
+// categories relevant to the detected needs/place move to the front
+// (All Places always stays first). Label colour is uniform slate-700;
+// only the selected category is slate-900 semibold with an underline.
+const CategoryFilter = ({ tripNeeds = null, onCategorySelect = null }) => {
   const { selectedCategory, setSelectedCategory } = useSearch();
+  const preferredIds = preferredCategoryIds(tripNeeds);
+  const preferredSet = new Set(preferredIds);
+  const byId = new Map(CATEGORIES.map((cat) => [cat.id, cat]));
+  const orderedCategories = [
+    byId.get('All'),
+    ...preferredIds.map((id) => byId.get(id)).filter(Boolean),
+    ...CATEGORIES.filter((cat) => cat.id !== 'All' && !preferredSet.has(cat.id)),
+  ];
 
   return (
     <div className="border-b border-slate-100 bg-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center space-x-6 sm:space-x-8 overflow-x-auto no-scrollbar py-4">
-          {CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
+      {/* Aligns with the page container (parent main: max-w-[1600px]
+          px-5 sm:px-10 xl:px-20), so no extra width/padding here. */}
+      <div className="no-scrollbar flex items-start gap-10 overflow-x-auto py-4 xl:gap-12">
+        {orderedCategories.map((cat) => {
+          const isSelected = selectedCategory === cat.id;
 
-            return (
-              <button
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`flex flex-col items-center justify-center space-y-1.5 pb-2 border-b-2 transition whitespace-nowrap min-w-max group cursor-pointer ${
-                  isSelected
-                    ? 'border-slate-900 text-slate-900 font-semibold'
-                    : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => { setSelectedCategory(cat.id); onCategorySelect?.(cat.id); }}
+              aria-pressed={isSelected}
+              className={`group flex min-w-[88px] cursor-pointer flex-col items-center justify-center gap-2 border-b-2 pb-3 whitespace-nowrap transition ${
+                isSelected
+                  ? 'border-slate-900 font-semibold text-slate-900'
+                  : 'border-transparent text-slate-700 hover:border-slate-300 hover:text-slate-900'
+              }`}
+            >
+              <img
+                src={cat.emoji}
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                className={`h-16 w-16 object-contain transition duration-200 xl:h-[72px] xl:w-[72px] ${
+                  isSelected ? 'scale-105' : ''
                 }`}
-              >
-                <CategoryIllustration type={cat.icon} />
-                <span className="text-xs">{cat.label}</span>
-              </button>
-            );
-          })}
-        </div>
+              />
+              <span className="text-sm">{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

@@ -24,7 +24,8 @@ const FavoritesPage = () => {
           You have not saved any listings yet.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        // minmax(0,1fr) columns so long card titles can't widen a column
+        <div className="grid grid-cols-[repeat(1,minmax(0,1fr))] gap-x-6 gap-y-[15px] sm:grid-cols-[repeat(2,minmax(0,1fr))] md:grid-cols-[repeat(3,minmax(0,1fr))] lg:grid-cols-[repeat(4,minmax(0,1fr))]">
           {listings.map((listing) => <ListingCard key={listing._id} listing={listing} />)}
         </div>
       )}

@@ -2,14 +2,14 @@ export const TRIP_FIT_DEMO_LISTINGS = [
   {
     id: '6b008195965ac62cabbc5702',
     expectedTitle: 'Casa Solana – Private Beach House',
-    description: 'A private beach house in Morjim with open-air living, a plunge pool, beach access and a shaded garden. It includes a dedicated work area, step-free entrance and ground-floor family bedroom.',
-    amenities: ['Dedicated workspace', 'Family room', 'Step-free entrance', 'Ground-floor bedroom'],
+    description: 'A private beach house in Morjim with open-air living, a plunge pool, beach access and a shaded garden. It includes a dedicated work area, step-free entrance and ground-floor family bedroom. Pets are allowed, and late checkout is available on request.',
+    amenities: ['Dedicated workspace', 'Family room', 'Step-free entrance', 'Ground-floor bedroom', 'Beach access', 'Pets allowed', 'Late checkout'],
   },
   {
     id: '6b008195965ac62cabbc5706',
     expectedTitle: 'Coconut Grove – Traditional Kerala Homestay',
-    description: 'A Kerala-style homestay in Kumarakom surrounded by coconut trees and a quiet garden. Breakfast, bicycle rental, an equipped kitchen and a ground-floor family room make it suitable for a relaxed longer stay.',
-    amenities: ['Family room', 'Ground-floor bedroom', 'Step-free entrance', 'Quiet garden'],
+    description: 'A Kerala-style beachfront homestay in Kumarakom surrounded by coconut trees and a quiet garden, with beach access near the backwaters. Breakfast, bicycle rental, an equipped kitchen and a ground-floor family room make it suitable for a relaxed longer stay. Pets are allowed, and late checkout is available on request.',
+    amenities: ['Family room', 'Ground-floor bedroom', 'Step-free entrance', 'Quiet garden', 'Beach access', 'Pets allowed', 'Late checkout'],
   },
   {
     id: '6b008195965ac62cabbc5712',
@@ -33,8 +33,8 @@ export const TRIP_FIT_DEMO_LISTINGS = [
   {
     id: '6b008194965ac62cabbc56e6',
     expectedTitle: 'Green Lagoon Resort',
-    description: 'A backwater resort in Alleppey with pool access, garden paths and on-site dining. Elevator access, step-free common areas and family suites are available for guests who prefer fewer stairs.',
-    amenities: ['Elevator', 'Family suite', 'Step-free entrance', 'Quiet room'],
+    description: 'A beachfront backwater resort in Alleppey with beach access, pool access, garden paths and on-site dining. Elevator access, step-free common areas and family suites are available for guests who prefer fewer stairs. Pets are allowed, and late checkout is available on request.',
+    amenities: ['Elevator', 'Family suite', 'Step-free entrance', 'Quiet room', 'Beach access', 'Pets allowed', 'Late checkout'],
   },
   {
     id: '6b008194965ac62cabbc56e2',
@@ -72,8 +72,8 @@ export const TRIP_FIT_DEMO_LISTINGS = [
   {
     id: '6b008194965ac62cabbc56de',
     expectedTitle: 'Ocean Pearl Beach Resort',
-    description: 'A beachfront resort in Candolim with ocean-view rooms, a pool and on-site dining. Elevator access, family rooms and step-free routes through the main common areas are listed.',
-    amenities: ['Elevator', 'Family room', 'Step-free entrance'],
+    description: 'A beachfront resort in Candolim with ocean-view rooms, a pool and on-site dining. Elevator access, family rooms and step-free routes through the main common areas are listed, and late checkout is available on request.',
+    amenities: ['Elevator', 'Family room', 'Step-free entrance', 'Beach access', 'Late checkout'],
   },
   {
     id: '6b008195965ac62cabbc56fa',

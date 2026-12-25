@@ -21,6 +21,7 @@ Staynest is a full-stack stay-booking marketplace built with React, Node.js, Exp
 - [Tech stack](#-tech-stack)
 - [Getting started](#-getting-started)
 - [Demo data](#-demo-data)
+- [Deployment](#-deployment)
 - [Testing](#-testing)
 - [Project structure](#-project-structure)
 - [Security](#-security)
@@ -44,14 +45,19 @@ Standard filters tell you what a listing costs and offers. Trip Fit helps you ju
 - Search and browse stays, check date availability, book and save favourites.
 - Use Trip Fit quick filters or natural-language matching.
 - Review a completed booking once, with a star rating and optional photos.
+- Message hosts, receive in-app notifications, and view public profiles.
+- Booking dates are locked while a booking is confirmed, with check-in
+  status tracked as the stay approaches and begins.
 
 **For hosts and admins**
-- Manage listings as a host.
+- Manage listings as a host; guests can become hosts through the host wizard.
 - Separate guest, host and admin roles, secured with JWT authentication.
 
 **Platform**
 - Image uploads to Cloudinary.
-- AI-assisted summaries of genuine written reviews.
+- AI-assisted review summaries. Genuine written reviews are summarised when
+  there are enough of them; otherwise a clearly labelled summary of the
+  sample/demo reviews may be shown instead (see [Demo data](#-demo-data)).
 
 ## 🏗 Architecture
 
@@ -89,7 +95,7 @@ For the component-level view, see the [detailed architecture diagram](.github/mo
 | Area | Technology |
 |---|---|
 | Client | React 19, Vite 8, Tailwind CSS 4 |
-| API | Node.js 20.19+, Express 4 |
+| API | Node.js 22.x, Express 4 |
 | Database | PostgreSQL, accessed with `pg` |
 | Images | Cloudinary |
 | AI | Groq Chat Completions API |
@@ -98,7 +104,7 @@ For the component-level view, see the [detailed architecture diagram](.github/mo
 
 ### Prerequisites
 
-- Node.js 20.19+ and npm
+- Node.js 22.x (see `.nvmrc`) and npm
 - PostgreSQL
 - A Cloudinary account
 - A Groq API key for free-text Trip Fit and review summaries (quick filters work without it)
@@ -113,13 +119,28 @@ createdb staynest
 
 Copy `server/.env.example` to `server/.env` and fill in:
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Secret used to sign tokens |
-| `CLIENT_URL` | Address of the frontend |
-| Cloudinary credentials | Image uploads (names are in `.env.example`) |
-| `GROQ_API_KEY` | Optional, enables AI features |
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `JWT_SECRET` | Yes | Secret used to sign tokens |
+| `CLIENT_URL` | Yes | Exact frontend origin allowed by CORS (e.g. `http://localhost:5173`) |
+| `PORT` | No | API port (default `5001`; hosts such as Render inject their own) |
+| `NODE_ENV` | No | `development` locally, `production` when deployed |
+| `PGSSL` | In production | Must be `true` in production; requires verified PostgreSQL TLS |
+| `PGSSL_CA` | No | Path to a CA bundle for databases using a private certificate authority |
+| `CLOUDINARY_CLOUD_NAME` | For uploads | Cloudinary cloud name |
+| `CLOUDINARY_API_KEY` | For uploads | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | For uploads | Cloudinary API secret |
+| `GROQ_API_KEY` | No | Enables free-text Trip Fit, voice transcription, and review summaries |
+| `GROQ_BASE_URL` | No | Groq-compatible API base URL (see `.env.example` for the default) |
+| `GROQ_MODEL` | No | Model used for Trip Fit parsing and review summaries |
+| `GROQ_TRANSCRIPTION_MODEL` | No | Whisper model used for Trip Fit voice input (default `whisper-large-v3-turbo`) |
+| `MONGO_SOURCE_URI` | Migration only | Source MongoDB URI for `npm run migrate:mongo` |
+| `ALLOW_PROD_SEED` | Seed only | Explicit opt-in required to run seed scripts against production (see [Deployment](#-deployment)) |
+
+The client has one variable, documented in `client/.env.example`:
+`VITE_API_URL`, the API base URL including the `/api` prefix. Leave it unset
+locally to use the Vite dev proxy; set it in production (see below).
 
 ### 3. Start the API
 
@@ -161,19 +182,75 @@ npm run seed                # demo host, guest and Garden Villa listing
 npm run seed:demo-reviews   # four fictional, labeled sample reviews
 ```
 
-Sample reviews have no photos, are not verified guest feedback, and are excluded from AI review summaries. Never seed demo content into production or real listings.
+Sample reviews have no photos and are not verified guest feedback. They are
+excluded from genuine review counts and ratings. An AI review summary uses
+genuine written reviews when at least three exist; if not, it may fall back
+to a summary of the sample reviews, labelled as demo-sourced in the API
+response — so sample reviews can appear in a summary, just never passed off
+as genuine. Never seed demo content into production or real listings.
 
-| Role | Email (local demo only) | Password |
-|---|---|---|
-| Host | `host@example.com` | `password123` |
-| Guest | `guest@example.com` | `password123` |
+The seed also creates local demo host/guest accounts. Their credentials are
+intentionally not documented here; read them from `server/src/seed/seed.js`
+for local use only, and never reuse them outside a throwaway local database.
+
+## 🚢 Deployment
+
+The API deploys to Render from the `render.yaml` Blueprint at the repo root;
+the client deploys to Vercel with `client/` as the project root directory.
+
+### API on Render
+
+1. In Render, create a **Blueprint** from this repository. It provisions the
+   `staynest-api` web service (`rootDir: server`, build `npm ci`, start
+   `npm start`, health check `/api/health`).
+2. Fill in the prompted (`sync: false`) variables: `DATABASE_URL`,
+   `CLIENT_URL` (the exact Vercel origin, no trailing path), the three
+   `CLOUDINARY_*` values, and optionally `GROQ_API_KEY`. `JWT_SECRET` is
+   generated by Render; `NODE_ENV=production` and `PGSSL=true` are set by
+   the Blueprint. Rotating `JWT_SECRET` invalidates all existing tokens.
+3. Verify `https://<your-api>.onrender.com/api/health` returns OK before
+   pointing the client at it.
+
+### Client on Vercel
+
+1. Import the repository with **Root Directory** set to `client/`
+   (framework preset: Vite). `client/vercel.json` handles the SPA rewrite
+   (excluding `/api/`), security headers and immutable caching of `/assets/*`.
+2. Set `VITE_API_URL` in the Vercel project environment to the deployed API
+   **including the `/api` prefix**, e.g.
+   `https://staynest-api.onrender.com/api`. It is baked into the bundle at
+   build time, so redeploy after changing it, and never put secrets in it.
+3. Set the API's `CLIENT_URL` on Render to the resulting Vercel origin so
+   CORS allows it, then redeploy/restart the API if it changed.
+
+### Seeding production, backups and rollback
+
+- **Take a backup first.** Before any production seed or migration, snapshot
+  the database (Neon branch / point-in-time restore point, or `pg_dump`) and
+  note the timestamp, so you can restore to exactly the pre-change state.
+- Seed scripts refuse to run against production by default. Only run one
+  deliberately, after the backup, with the explicit opt-in:
+  `ALLOW_PROD_SEED=true npm run seed:listings` (run with the production
+  `DATABASE_URL` in a trusted shell, never committed).
+- **Remove demo accounts before real use.** Demo/seed host and guest accounts
+  (including any curated seed host) must have their passwords changed or the
+  accounts deleted before the deployment serves real users; demo reviews and
+  listings must not be seeded into production at all.
+- **Rollback:** redeploy the previous commit on Render/Vercel (both keep
+  prior deploys), and if a seed/migration corrupted data, restore the
+  database from the pre-change snapshot/PITR point instead of trying to
+  un-seed by hand. Schema changes initialise on API startup, so roll the API
+  back before restoring an older database snapshot.
 
 ## ✅ Testing
 
 ```bash
 (cd server && npm test)
-(cd client && node --test src/utils/tripFit.test.js && npm run build)
+(cd client && npm test && npm run lint && npm run build)
 ```
+
+CI (`.github/workflows/ci.yml`) runs the server tests, client tests, oxlint
+and the Vite build on every push and pull request, on Node.js 22.
 
 ## 📁 Project structure
 

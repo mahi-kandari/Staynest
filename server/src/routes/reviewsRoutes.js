@@ -1,7 +1,9 @@
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import {
+  createHostReview,
   createReview,
+  getHostReviews,
   getListingReviews,
   getReviewEligibility,
   getReviewSummary,
@@ -28,6 +30,9 @@ const reviewSummaryLimit = rateLimit({
   message: { success: false, message: 'Review summary limit reached. Try again in 15 minutes.' },
 });
 
+// Mounted at /api/reviews (host reviews) and /api/listings (stay reviews).
+router.post('/host', protect, createHostReview);
+router.get('/host/:hostId', getHostReviews);
 router.get('/:listingId/reviews', getListingReviews);
 router.get('/:listingId/reviews/eligibility', protect, getReviewEligibility);
 router.post('/:listingId/reviews', protect, parseReviewPhotos, createReview);
