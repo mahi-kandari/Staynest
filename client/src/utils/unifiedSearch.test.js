@@ -33,19 +33,44 @@ test('classic Search refines: beach needs survive Jaipur + dates', () => {
   assert.equal(hasClassicContext(state), true);
 });
 
-test('Trip Fit parse only overwrites explicitly stated context', () => {
+test('new Trip Fit submission replaces stale needs and context', () => {
+  // Previous search: beach/pool/late checkout in Manali, dates, guests.
+  let state = {
+    needs: beachNeeds, place: 'Manali',
+    checkIn: '2027-01-02', checkOut: '2027-01-03', guests: 3,
+    category: 'Beachfront', tripSubmitted: true,
+  };
+  // "trip with friends in manali" — place only, no needs/dates/guests.
+  state = unifiedSearchReducer(state, {
+    type: 'needsEdited',
+    needs: { requirements: [], budgetPerNight: null, description: 'trip with friends in manali' },
+  });
+  state = unifiedSearchReducer(state, { type: 'tripFitParsed', place: 'Manali' });
+  assert.deepEqual(state.needs.requirements, []);
+  assert.equal(state.needs.budgetPerNight, null);
+  assert.equal(state.place, 'Manali');
+  assert.equal(state.checkIn, '');
+  assert.equal(state.checkOut, '');
+  assert.equal(state.guests, 1);
+  assert.equal(state.category, 'All');
+  assert.equal(state.tripSubmitted, true);
+  assert.equal(tripFitIsActive(state.needs), false);
+});
+
+test('needs-only Trip Fit submission clears place/dates/guests', () => {
   let state = unifiedSearchReducer(initialUnifiedSearch, {
     type: 'classicSubmitted',
     place: 'Jaipur', checkIn: '2026-12-28', checkOut: '2026-12-29', guests: 2,
   });
-  // New text mentions needs only — place/dates/guests must survive.
   state = unifiedSearchReducer(state, {
     type: 'tripFitParsed', needs: beachNeeds,
   });
-  assert.equal(state.place, 'Jaipur');
-  assert.equal(state.checkIn, '2026-12-28');
-  assert.equal(state.guests, 2);
-  // Explicit place/dates/guests do replace.
+  assert.equal(state.needs, beachNeeds);
+  assert.equal(state.place, '');
+  assert.equal(state.checkIn, '');
+  assert.equal(state.guests, 1);
+  assert.equal(state.tripSubmitted, true);
+  // Explicit context in the text is kept.
   state = unifiedSearchReducer(state, {
     type: 'tripFitParsed',
     place: 'Goa', checkIn: '2027-01-02', checkOut: '2027-01-05', guests: 4,
@@ -55,10 +80,26 @@ test('Trip Fit parse only overwrites explicitly stated context', () => {
   assert.equal(state.guests, 4);
 });
 
+test('chip and capsule refinements still merge', () => {
+  let state = unifiedSearchReducer(initialUnifiedSearch, {
+    type: 'tripFitParsed', needs: beachNeeds, place: 'Goa',
+  });
+  state = unifiedSearchReducer(state, { type: 'contextEdited', guests: 3 });
+  assert.equal(state.needs, beachNeeds);
+  assert.equal(state.place, 'Goa');
+  assert.equal(state.guests, 3);
+  assert.equal(state.tripSubmitted, true);
+  state = unifiedSearchReducer(state, {
+    type: 'classicSubmitted', place: 'Jaipur', checkIn: '', checkOut: '', guests: 2,
+  });
+  assert.equal(state.needs, beachNeeds);
+  assert.equal(state.tripSubmitted, true);
+});
+
 test('clear semantics: Trip Fit, classic, and all are distinct', () => {
   const full = {
     needs: beachNeeds, place: 'Goa',
-    checkIn: '2026-12-28', checkOut: '2027-01-02', guests: 4, category: 'Villas',
+    checkIn: '2026-12-28', checkOut: '2027-01-02', guests: 4, category: 'Villas', tripSubmitted: true,
   };
   const noNeeds = unifiedSearchReducer(full, { type: 'clearTripFit' });
   assert.equal(noNeeds.needs, null);

@@ -1,4 +1,4 @@
-import { parseTripDates, parseTripGuests } from './tripDates.js';
+import { hasFamilyCompanion, parseTripDates, parseTripGuests } from './tripDates.js';
 
 const NEEDS = {
   wifi: { label: 'Wi-Fi', keywords: ['wifi', 'wi-fi', 'wireless internet', 'high-speed internet', 'broadband'] },
@@ -34,6 +34,13 @@ const NEEDS = {
       'sea view', 'ocean view', 'seaside', 'sea side', 'by the sea',
     ],
   },
+  hills: {
+    label: 'Hills',
+    keywords: [
+      'hill station', 'mountain view', 'hill view', 'mountains', 'mountain',
+      'hills', 'hill', 'himalayan', 'himalayas',
+    ],
+  },
   pool: { label: 'Pool', keywords: ['pool', 'swimming pool'] },
   late_checkout: {
     label: 'Late checkout',
@@ -50,10 +57,22 @@ const COASTAL_PLACES = [
   'pondicherry', 'puri', 'gokarna',
 ];
 
+// Likewise a hills request is a place intent: known hill stations count
+// as hill evidence even when a listing forgets to say "mountain";
+// plains cities such as Delhi and Gurugram do not.
+const HILL_PLACES = [
+  'manali', 'old manali', 'shimla', 'mussoorie', 'nainital', 'rishikesh',
+  'tapovan', 'dharamshala', 'mcleodganj', 'mcleod ganj', 'darjeeling',
+  'madikeri', 'coorg', 'mukteshwar', 'munnar', 'lonavala', 'dehradun',
+  'kasol', 'dalhousie', 'kasauli', 'lansdowne', 'almora', 'ranikhet',
+  'bhimtal', 'ooty', 'kodaikanal', 'mahabaleshwar', 'panchgani',
+  'chikmagalur', 'wayanad', 'kalimpong', 'gangtok', 'shillong', 'leh',
+];
+
 export const TRIP_FIT_CHIPS = [
   { id: 'work', label: 'Work-friendly', requirementKeys: ['wifi', 'workspace'] },
   { id: 'stairs', label: 'No stairs', requirementKeys: ['ground_floor_or_elevator'] },
-  { id: 'parents', label: 'With parents', requirementKeys: ['family_friendly'] },
+  { id: 'parents', label: 'With parents', requirementKeys: ['ground_floor_or_elevator', 'family_friendly'] },
   { id: 'quiet', label: 'Quiet', requirementKeys: ['quiet'] },
   { id: 'budget', label: 'Budget', requirementKeys: [] },
 ];
@@ -110,6 +129,34 @@ const beachfrontEvidence = (listing, text) => {
   return { matched: false, unavailable: keyword.unavailable };
 };
 
+export const hasBeachfrontEvidence = (listing) => (
+  beachfrontEvidence(listing, listingText(listing)).matched
+);
+
+const hillsEvidence = (listing, text) => {
+  const keyword = keywordEvidence(text, NEEDS.hills.keywords);
+  const categoryText = [listing.category, listing.propertyType, listing.type]
+    .filter((value) => typeof value === 'string')
+    .join(' ')
+    .toLowerCase();
+  const category = keywordEvidence(categoryText, [
+    'mountain cabins', 'mountains', 'mountain', 'hills', 'hill',
+  ]);
+  const locationText = listingLocationText(listing);
+  const hillStation = HILL_PLACES.some(
+    (place) => keywordEvidence(locationText, [place]).matched,
+  );
+
+  if (keyword.matched || category.matched || hillStation) {
+    return { matched: true, unavailable: false };
+  }
+  return { matched: false, unavailable: keyword.unavailable };
+};
+
+export const hasHillsEvidence = (listing) => (
+  hillsEvidence(listing, listingText(listing)).matched
+);
+
 export const scoreTripNeeds = (listing, needs) => {
   const text = listingText(listing);
   const matchedRequirements = [];
@@ -122,7 +169,9 @@ export const scoreTripNeeds = (listing, needs) => {
     if (!definition) continue;
     const evidence = need.key === 'beachfront'
       ? beachfrontEvidence(listing, text)
-      : keywordEvidence(text, definition.keywords);
+      : need.key === 'hills'
+        ? hillsEvidence(listing, text)
+        : keywordEvidence(text, definition.keywords);
     if (evidence.matched) {
       matchedRequirements.push(definition.label);
       requirementStates[need.key] = 'matched';
@@ -146,11 +195,13 @@ export const scoreTripNeeds = (listing, needs) => {
   const rawScore = totalCount
     ? (matchedRequirements.length + (withinBudget ? 1 : 0)) / totalCount
     : 0;
-  // Without beach evidence a stay can still be shown as a fallback when
-  // no coastal stay exists, but it must never look like a strong beach
-  // match merely because it has a pool, allows pets, and fits the budget.
-  const beachfrontMissing = requirementStates.beachfront
-    && requirementStates.beachfront !== 'matched';
+  // Without beach/hill evidence a stay can still be shown as a fallback
+  // when no such stay exists, but it must never look like a strong match
+  // merely because it has wifi, a desk, and fits the budget — that is
+  // how Gurugram/Delhi stays ranked for a workation in the hills.
+  const placeIntentMissing = ['beachfront', 'hills'].some(
+    (key) => requirementStates[key] && requirementStates[key] !== 'matched',
+  );
   return {
     matchedRequirements,
     unavailableRequirements,
@@ -159,7 +210,7 @@ export const scoreTripNeeds = (listing, needs) => {
     withinBudget,
     matchedCount: matchedRequirements.length + (withinBudget ? 1 : 0),
     totalCount,
-    score: beachfrontMissing ? Math.min(rawScore, 0.49) : rawScore,
+    score: placeIntentMissing ? Math.min(rawScore, 0.49) : rawScore,
   };
 };
 
@@ -215,12 +266,14 @@ export const tripFitExplanation = (fit, { limit = 3 } = {}) => {
       ? [{ type: 'unavailable', text: '✕ Over budget' }]
       : []),
   ];
-  // Beachfront is the place intent behind the search, so keep its
-  // evidence visible on the card instead of collapsing it into "+N more".
-  const beachfrontIndex = lines.findIndex((line) => line.text.includes('Beachfront'));
-  if (beachfrontIndex > 0) {
-    const [beachfrontLine] = lines.splice(beachfrontIndex, 1);
-    lines.unshift(beachfrontLine);
+  // Beachfront/Hills are the place intent behind the search, so keep
+  // their evidence visible instead of collapsing it into "+N more".
+  const placeIndex = lines.findIndex(
+    (line) => line.text.includes('Beachfront') || line.text.includes('Hills'),
+  );
+  if (placeIndex > 0) {
+    const [placeLine] = lines.splice(placeIndex, 1);
+    lines.unshift(placeLine);
   }
   if (lines.length <= limit) return lines;
   return [
@@ -229,11 +282,11 @@ export const tripFitExplanation = (fit, { limit = 3 } = {}) => {
   ];
 };
 
-// Best-fits filtering: 0% matches are hidden, and a beachfront request
-// hard-filters to stays with actual beach evidence whenever any exist.
-// Only if that would empty the results do non-beach fallbacks remain
-// (with their score capped in scoreTripNeeds and the checklist saying
-// "Beachfront not confirmed").
+// Best-fits filtering: 0% matches are hidden, and a beachfront/hills
+// request hard-filters to stays with actual beach/hill evidence
+// whenever any exist. Only if that would empty the results do
+// fallbacks remain (score capped in scoreTripNeeds, checklist saying
+// "Beachfront/Hills not confirmed").
 export const filterTripFitResults = (listings, needs) => {
   if (!Array.isArray(listings)) return [];
   if (!needs || (!needs.requirements?.length && !needs.budgetPerNight)) return listings;
@@ -241,15 +294,16 @@ export const filterTripFitResults = (listings, needs) => {
     listing,
     fit: scoreTripNeeds(listing, needs),
   }));
-  const nonZero = scored.filter(({ fit }) => fit.totalCount === 0 || fit.score > 0);
-  const beachfrontRequired = (needs.requirements || [])
-    .some((need) => need.key === 'beachfront');
-  if (!beachfrontRequired) return nonZero.map(({ listing }) => listing);
-  const beachfrontMatches = nonZero.filter(
-    ({ fit }) => fit.requirementStates.beachfront === 'matched',
-  );
-  return (beachfrontMatches.length ? beachfrontMatches : nonZero)
-    .map(({ listing }) => listing);
+  let remaining = scored.filter(({ fit }) => fit.totalCount === 0 || fit.score > 0);
+  for (const key of ['beachfront', 'hills']) {
+    const required = (needs.requirements || []).some((need) => need.key === key);
+    if (!required) continue;
+    const matches = remaining.filter(
+      ({ fit }) => fit.requirementStates[key] === 'matched',
+    );
+    if (matches.length) remaining = matches;
+  }
+  return remaining.map(({ listing }) => listing);
 };
 
 // Backwards-compatible name for the Best-fits filter above.
@@ -304,7 +358,7 @@ const FALLBACK_PHRASES = {
   quiet: ['quiet', 'peaceful', 'shaant', 'shant', 'sukoon', 'secluded', 'bheed nahi', 'shor nahi'],
   family_friendly: [
     'family', 'parivaar', 'parivar', 'bacche', 'bachche', 'kids', 'children',
-    'parents', 'mummy papa', 'maa papa', 'amma appa',
+    'parents', 'parent', 'mummy papa', 'maa papa', 'amma appa', 'elderly', 'senior',
   ],
   kitchen: ['kitchen', 'khana banana', 'khana banane', 'cooking', 'rasoi'],
   parking: ['parking', 'gaadi', 'car parking'],
@@ -313,6 +367,10 @@ const FALLBACK_PHRASES = {
     'beachfront', 'beach house', 'beach stay', 'beach ke paas', 'beach',
     'sea view', 'ocean view', 'seaside', 'sea side', 'by the sea',
     'samundar ke paas', 'samundar', 'samundra',
+  ],
+  hills: [
+    'hill station', 'in the hills', ' hills ', ' hills,', ' hill ',
+    'mountains', 'mountain', 'pahadon', 'pahado', 'pahadi', 'pahad',
   ],
   pool: ['pool', 'swimming'],
   late_checkout: [
@@ -329,6 +387,81 @@ const FALLBACK_DESTINATIONS = [
   'Varanasi', 'Kochi', 'Pondicherry', 'Munnar', 'Nainital', 'Dehradun', 'Agra',
   'Varkala', 'Puri', 'Gokarna',
 ];
+
+
+// Fuzzy destination matching for common typos ("japiur", "manli").
+// Damerau distance counts an adjacent transposition as one edit.
+// Exact names always win; fuzzy matching is deliberately conservative
+// (known cities of 5+ letters, distance <= 2, unambiguous best match)
+// so ordinary trip words do not turn into destinations. Goa is the
+// one short exception: a duplicated trailing letter ("goaa").
+const damerauDistance = (a, b) => {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j += 1) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + cost,
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return rows[a.length][b.length];
+};
+
+const FUZZY_STOPWORDS = new Set([
+  'trip', 'with', 'parent', 'parents', 'sath', 'saath', 'nights', 'night',
+  'weekend', 'next', 'family', 'quiet', 'beach', 'friends', 'budget',
+  'under', 'stay', 'villa', 'hotel', 'room', 'pool', 'wifi', 'work',
+  'hills', 'goal', 'good', 'near', 'place', 'places', 'want', 'need',
+]);
+
+const findDestination = (description) => {
+  const text = ` ${String(description || '').toLowerCase()} `;
+  const exact = FALLBACK_DESTINATIONS.find(
+    (place) => text.includes(` ${place.toLowerCase()} `) || text.includes(` ${place.toLowerCase()},`),
+  );
+  if (exact) return exact;
+
+  const tokens = [...text.matchAll(/[a-z]+/g)].map((match) => match[0]);
+  let best = null;
+  for (const [tokenIndex, token] of tokens.entries()) {
+    if (token.length < 4 || FUZZY_STOPWORDS.has(token)) continue;
+    const candidates = [];
+    for (const place of FALLBACK_DESTINATIONS) {
+      const city = place.toLowerCase();
+      let distance = null;
+      if (city.length >= 5 && Math.abs(token.length - city.length) <= 2) {
+        const value = damerauDistance(token, city);
+        if (value <= 2) distance = value;
+      } else if (
+        city.length < 5
+        && token.length === city.length + 1
+        && token.startsWith(city)
+        && token.at(-1) === token.at(-2)
+      ) {
+        distance = 1;
+      }
+      if (distance !== null) candidates.push({ place, distance });
+    }
+    if (!candidates.length) continue;
+    candidates.sort((a, b) => a.distance - b.distance);
+    // Ambiguous typo (equally close to two cities): do not guess.
+    if (candidates.length > 1 && candidates[0].distance === candidates[1].distance) continue;
+    const candidate = { ...candidates[0], tokenIndex };
+    if (!best
+      || candidate.distance < best.distance
+      || (candidate.distance === best.distance && candidate.tokenIndex < best.tokenIndex)) {
+      best = candidate;
+    }
+  }
+  return best?.place || null;
+};
 
 const parseBudget = (text) => {
   const amount = (value, unit) => {
@@ -350,15 +483,25 @@ const parseBudget = (text) => {
 
 const parseGuestCount = (text) => parseTripGuests(text);
 
-export const parseTripDescriptionFallback = (description) => {
+export const parseTripDescriptionFallback = (description, today) => {
   const text = ` ${String(description || '').toLowerCase()} `;
   const requirements = Object.entries(FALLBACK_PHRASES)
     .filter(([, phrases]) => phrases.some((phrase) => text.includes(phrase)))
     .map(([key]) => ({ key, label: NEEDS[key].label, importance: 2 }));
-  const location = FALLBACK_DESTINATIONS.find(
-    (place) => text.includes(` ${place.toLowerCase()} `) || text.includes(` ${place.toLowerCase()},`),
-  ) || null;
-  const { checkIn, checkOut } = parseTripDates(description);
+  // Travelling with a parent / family / elderly companion implies
+  // step-free + family-friendly needs, so Best fits shows % scores and
+  // the available / not-confirmed checklist instead of place-only.
+  if (hasFamilyCompanion(description)) {
+    for (const key of ['ground_floor_or_elevator', 'family_friendly']) {
+      if (!requirements.some((need) => need.key === key)) {
+        requirements.push({ key, label: NEEDS[key].label, importance: 2 });
+      }
+    }
+    const order = Object.keys(FALLBACK_PHRASES);
+    requirements.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  }
+  const location = findDestination(description);
+  const { checkIn, checkOut } = today ? parseTripDates(description, today) : parseTripDates(description);
   return {
     requirements,
     budgetPerNight: parseBudget(text),
@@ -387,7 +530,6 @@ const railText = (listing) => [
 
 const hasAny = (text, words) => words.some((word) => text.includes(word));
 
-const HILL_PLACES = ['manali', 'rishikesh', 'tapovan', 'darjeeling', 'madikeri', 'coorg', 'mukteshwar', 'mussoorie', 'shimla', 'lonavala', 'nainital', 'munnar', 'dehradun'];
 const BEACH_PLACES = COASTAL_PLACES;
 
 const CITY_PLACES = ['mumbai', 'delhi', 'new delhi', 'bengaluru', 'bangalore', 'gurugram', 'gurgaon', 'hyderabad', 'chennai', 'pune', 'kolkata', 'jaipur'];
@@ -408,7 +550,7 @@ export const preferredCategoryIds = (tripNeeds) => {
 
   if (keys.has('beachfront') || hasAny(text, [...BEACH_PLACES, 'beach', 'samundar', 'seaside'])) add('Beachfront', 'Beach Houses');
   if (keys.has('pool')) add('Amazing Pools', 'Villas');
-  if (hasAny(text, [...HILL_PLACES, 'hills', 'pahad', 'mountain'])) add('Mountain Cabins', 'Cabins', 'Countryside');
+  if (keys.has('hills') || hasAny(text, [...HILL_PLACES, 'hills', 'pahad', 'mountain'])) add('Mountain Cabins', 'Cabins', 'Countryside');
   if (keys.has('wifi') || keys.has('workspace')) add('Homestays', 'Cabins');
   if (keys.has('quiet')) add('Countryside', 'Cabins', 'Mountain Cabins');
   if (keys.has('family_friendly') || keys.has('ground_floor') || keys.has('ground_floor_or_elevator') || keys.has('accessible')) {
@@ -542,7 +684,7 @@ const topicsForTripNeeds = (tripNeeds) => {
   const guests = Number(tripNeeds?.guestCount) || 0;
   const needKeys = new Set((tripNeeds?.requirements || []).map((need) => need.key));
   if (needKeys.has('beachfront') || hasAny(text, [...BEACH_PLACES, 'beach', 'samundar', 'seaside'])) topics.push('beach');
-  if (hasAny(text, [...HILL_PLACES, 'hills', 'pahad', 'mountain'])) topics.push('hills');
+  if (needKeys.has('hills') || hasAny(text, [...HILL_PLACES, 'hills', 'pahad', 'mountain'])) topics.push('hills');
   if (hasAny(text, ['weekend', 'short trip', '2 din', 'do din', 'nearby', 'paas mein'])) topics.push('weekend');
   if (guests >= 5 || hasAny(text, ['friends', 'dost', 'group', 'gang'])) topics.push('group');
   if (budget > 0 && budget <= 5000) topics.push('budget');

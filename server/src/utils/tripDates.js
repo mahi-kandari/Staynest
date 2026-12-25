@@ -66,6 +66,15 @@ const tokenToDate = (match, today, notBefore = null) => {
   return resolveMonthDay(month, day, today, notBefore);
 };
 
+// Explicit stay length: "for 4 nights", "4 raatein". Only meaningful
+// with a date anchor (explicit date or weekend) — alone it guesses nothing.
+const parseNights = (text) => {
+  const match = text.match(/\b(\d{1,2})\s*(?:nights?|raatein|raat)\b/);
+  if (!match) return null;
+  const count = Number(match[1]);
+  return count > 0 && count <= 90 ? count : null;
+};
+
 export const parseTripDates = (description, today = kolkataToday()) => {
   const text = ` ${String(description || '').toLowerCase()} `;
   const empty = { checkIn: null, checkOut: null };
@@ -84,9 +93,12 @@ export const parseTripDates = (description, today = kolkataToday()) => {
     }
     const saturday = new Date(today);
     saturday.setDate(today.getDate() + daysToSaturday);
-    const sunday = new Date(saturday);
-    sunday.setDate(saturday.getDate() + 1);
-    return { checkIn: toISODate(saturday), checkOut: toISODate(sunday) };
+    // "next weekend for 4 nights": Saturday anchor + explicit length
+    // wins over the default Sunday checkout.
+    const nights = parseNights(text);
+    const checkout = new Date(saturday);
+    checkout.setDate(saturday.getDate() + (nights || 1));
+    return { checkIn: toISODate(saturday), checkOut: toISODate(checkout) };
   }
 
   const tokens = [...text.matchAll(DATE_TOKEN)]
@@ -112,14 +124,11 @@ export const parseTripDates = (description, today = kolkataToday()) => {
   }
 
   // One explicit start + explicit duration: "28 Dec for 3 nights".
-  const nights = text.match(/\b(\d{1,2})\s*(?:nights?|raatein|raat)\b/);
+  const nights = parseNights(text);
   if (nights) {
-    const count = Number(nights[1]);
-    if (count > 0 && count <= 90) {
-      const checkout = new Date(first);
-      checkout.setDate(first.getDate() + count);
-      return { checkIn: toISODate(first), checkOut: toISODate(checkout) };
-    }
+    const checkout = new Date(first);
+    checkout.setDate(first.getDate() + nights);
+    return { checkIn: toISODate(first), checkOut: toISODate(checkout) };
   }
 
   // A lone date is a check-in with no checkout — never invent the other end.
@@ -132,6 +141,24 @@ const NUMBER_WORDS = {
 };
 const NUM = `(\\d{1,2}|${Object.keys(NUMBER_WORDS).join('|')})`;
 const toCount = (value) => NUMBER_WORDS[value] ?? Number(value);
+
+// Travelling-companion mentions that imply family / step-free needs:
+// "with parent", "mummy papa ke saath", "elderly mother", "family trip".
+// "family-friendly / family room" describe the stay, not companions, so
+// those phrases are stripped before testing.
+const PLURAL_COMPANIONS = /\b(parents|grandparents|mummy\s*(?:and\s+|&\s*)?papa|maa\s+papa|amma\s+appa|mom\s+(?:and|&)\s+dad|mother\s+(?:and|&)\s+father)\b/;
+const SINGULAR_COMPANION = /\b(parent|grandparent|grandmother|grandfather|mummy|papa|mom|dad|mother|father|elderly|seniors?|dadi|nani|dada|nana|amma|appa)\b/;
+const FAMILY_COMPANION = /\b(family|parivaar|parivar)\b/;
+
+const companionText = (description) => ` ${String(description || '').toLowerCase()} `
+  .replace(/family[\s-]+(?:friendly|room|suite|amenities)/g, ' ');
+
+export const hasFamilyCompanion = (description) => {
+  const text = companionText(description);
+  return PLURAL_COMPANIONS.test(text)
+    || SINGULAR_COMPANION.test(text)
+    || FAMILY_COMPANION.test(text);
+};
 
 export const parseTripGuests = (description) => {
   const text = ` ${String(description || '').toLowerCase()} `;
@@ -146,7 +173,18 @@ export const parseTripGuests = (description) => {
     || text.match(/\bfamily of\s*(\d{1,2})\b/)
     || text.match(/\bhum\s*(\d{1,2})\b/);
   if (match) return Math.min(20, toCount(match[1]));
-  if (/\b(parents|mummy papa|maa papa)\b/.test(text)) return 3;
+  // Companion minimums when no explicit count was given: travelling
+  // with both parents is at least 3 guests, with one parent / family /
+  // an elderly companion at least 2 — never the 1-guest default.
+  const companions = companionText(description);
+  if (PLURAL_COMPANIONS.test(companions)) return 3;
+  const companionContext = /\b(?:with|along with|taking|bringing|for my|my)\b[^.]{0,24}$/;
+  const singular = companions.match(SINGULAR_COMPANION)
+    || companions.match(FAMILY_COMPANION);
+  if (singular) {
+    const before = companions.slice(0, singular.index);
+    if (companionContext.test(before) || /\b(?:saath|sath)\b/.test(companions)) return 2;
+  }
   return null;
 };
 

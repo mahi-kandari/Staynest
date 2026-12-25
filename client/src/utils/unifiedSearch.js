@@ -1,8 +1,9 @@
 // One search context, two editors: the Trip Fit text box and the
-// classic capsule both read/write this state. Neither editor may wipe
-// the other's fields — Trip Fit parsing only overwrites place/dates/
-// guests it explicitly detected, classic Search only overwrites
-// place/dates/guests and always keeps the Trip Fit needs.
+// classic capsule both read/write this state. A NEW Trip Fit text
+// submission replaces the whole search — needs/context the text does
+// not state are cleared, so a beach search can never leak into the
+// next "trip with friends in Manali". Refinements merge instead:
+// understood-card chip edits and classic Search keep the needs.
 
 export const initialUnifiedSearch = {
   needs: null, // { requirements, budgetPerNight, description } | null
@@ -11,6 +12,10 @@ export const initialUnifiedSearch = {
   checkOut: '',
   guests: 1,
   category: 'All',
+  // True after a Trip Fit text submission (even place-only, with no
+  // needs): results render first, above promos/rails, and the page
+  // scrolls to them. Cleared with Trip Fit / clear-all.
+  tripSubmitted: false,
 };
 
 const clampGuests = (value, fallback) => {
@@ -22,20 +27,20 @@ const clampGuests = (value, fallback) => {
 
 export const unifiedSearchReducer = (state, action) => {
   switch (action.type) {
-    case 'tripFitParsed': {
-      // Explicit fields only: a parse with no place/dates/guests keeps
-      // whatever the capsule (or an earlier parse) already set.
-      const next = { ...state, needs: action.needs ?? state.needs };
-      if (action.place) next.place = action.place;
-      if (action.checkIn) {
-        next.checkIn = action.checkIn;
-        next.checkOut = action.checkOut || '';
-      } else if (action.checkOut) {
-        next.checkOut = action.checkOut;
-      }
-      if (action.guests) next.guests = clampGuests(action.guests, state.guests);
-      return next;
-    }
+    case 'tripFitParsed':
+      // Replace, never merge: fields the new text did not state are
+      // cleared (place/dates/guests/budget/needs/category), so stale
+      // chips from a previous search cannot zero out the new one.
+      return {
+        ...state,
+        needs: action.needs !== undefined ? action.needs : state.needs,
+        place: action.place || '',
+        checkIn: action.checkIn || '',
+        checkOut: action.checkIn ? (action.checkOut || '') : '',
+        guests: action.guests ? clampGuests(action.guests, 1) : 1,
+        category: 'All',
+        tripSubmitted: true,
+      };
     case 'needsEdited':
       return { ...state, needs: action.needs };
     case 'classicSubmitted':
@@ -63,10 +68,15 @@ export const unifiedSearchReducer = (state, action) => {
       return { ...state, category: action.category || 'All' };
     case 'clearTripFit':
       // Needs only — place/dates/guests stay in the capsule.
-      return { ...state, needs: null };
+      return { ...state, needs: null, tripSubmitted: false };
     case 'clearClassic':
-      // Place/dates/guests only — Trip Fit needs stay.
-      return { ...state, place: '', checkIn: '', checkOut: '', guests: 1 };
+      // Place/dates/guests only — Trip Fit needs stay. With no needs
+      // left either, the page returns to the idle layout.
+      return {
+        ...state,
+        place: '', checkIn: '', checkOut: '', guests: 1,
+        tripSubmitted: tripFitIsActive(state.needs) ? state.tripSubmitted : false,
+      };
     case 'clearAll':
       return { ...initialUnifiedSearch, category: state.category };
     default:

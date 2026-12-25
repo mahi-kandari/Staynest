@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { callGroq } from './groqClient.js';
 import {
+  hasFamilyCompanion,
   kolkataToday,
   parseTripDates,
   parseTripGuests,
@@ -36,6 +37,13 @@ const REQUIREMENTS = {
       'sea view', 'ocean view', 'seaside', 'sea side', 'by the sea',
     ],
   },
+  hills: {
+    label: 'Hills',
+    keywords: [
+      'hill station', 'mountain view', 'hill view', 'mountains', 'mountain',
+      'hills', 'hill', 'himalayan', 'himalayas',
+    ],
+  },
   pool: { label: 'A pool', keywords: ['pool', 'swimming pool'] },
   late_checkout: {
     label: 'Late checkout',
@@ -49,6 +57,17 @@ const COASTAL_PLACES = [
   'pondicherry', 'puri', 'gokarna',
 ];
 
+// Known hill stations count as hill evidence even when a listing
+// forgets to say "mountain"; plains cities (Delhi, Gurugram) do not.
+const HILL_PLACES = [
+  'manali', 'old manali', 'shimla', 'mussoorie', 'nainital', 'rishikesh',
+  'tapovan', 'dharamshala', 'mcleodganj', 'mcleod ganj', 'darjeeling',
+  'madikeri', 'coorg', 'mukteshwar', 'munnar', 'lonavala', 'dehradun',
+  'kasol', 'dalhousie', 'kasauli', 'lansdowne', 'almora', 'ranikhet',
+  'bhimtal', 'ooty', 'kodaikanal', 'mahabaleshwar', 'panchgani',
+  'chikmagalur', 'wayanad', 'kalimpong', 'gangtok', 'shillong', 'leh',
+];
+
 // The guest may write in English, Hindi, Hinglish (romanised Hindi mixed
 // with English) or another Indian language. The prompt teaches the model
 // the common phrasings so "seedhiyan nahi chahiye, 3k ke andar" extracts
@@ -57,20 +76,21 @@ export const buildTripNeedsPrompt = (preferenceOnly = false, today = kolkataToda
 Today's date is ${toISODate(today)} (Asia/Kolkata).
 The guest may write in English, Hindi, Hinglish, or another Indian language, in any script. Understand the meaning, not just English keywords. Common phrasings include:
 - "seedhiyan nahi chahiye" / "seedhi nahi" / "bina seedhi" = no stairs (ground_floor_or_elevator); "ground floor" or "lift" likewise.
-- "shaant jagah" / "shant" / "sukoon" / "bheed nahi" = quiet; "parivaar ke saath" / "family ke saath" / "bacche" = family_friendly; "parents ke saath" / "mummy papa" = travelling with parents.
+- "shaant jagah" / "shant" / "sukoon" / "bheed nahi" = quiet; "parivaar ke saath" / "family ke saath" / "bacche" = family_friendly; "with parent" / "parents ke saath" / "mummy papa" / "mom" / "dad" / "elderly" / "senior" = travelling with family elders: include family_friendly and ground_floor_or_elevator.
 - "kaam ke liye" / "kaam karna hai" / "workation" = remote work (wifi and workspace); "khana banana hai" / "rasoi" = kitchen; "gaadi" / "car" with parking context = parking; "ac chahiye" = air_conditioning; "kutta" / "pet" = pet_friendly; "wheelchair" / "divyang" = accessible.
 - "beach stay" / "beachfront" / "sea side" / "samundar ke paas" / "beach ke paas" = beachfront. This is a place intent: always include it when the guest asks for the beach or sea, even if they also mention a pool or pets.
+- "in the hills" / "hill station" / "mountains" / "pahad" / "pahadon mein" = hills. This is a place intent: always include it when the guest asks for hills or mountains, even if they also mention wifi or a desk.
 - "late checkout" / "late check-out" / "flexible checkout" = late_checkout.
 - Budget in INR: "3k ke andar", "₹3,000 tak", "3000 se kam", "2.5 hazaar budget mein", "sasta" (cheap) with an amount, "under 2500" all mean a maximum nightly budget; convert "k" and "hazaar" to thousands (3k = 3000, 2.5 hazaar = 2500). Treat an unqualified budget as a nightly budget.
-- Guest counts: "6 friends" / "6 dost" / "hum 4 log" / "4 of us" / "family of 5" give guestCount; "2 adults 1 child" sums to 3. "With friends" or "dost ke saath" without a number does not give a guest count; do not invent one.
-- Dates: extract checkIn/checkOut as ISO YYYY-MM-DD only when explicitly stated: "28 Dec to 2 Jan", "28 December se 2 January tak", "next weekend" (the upcoming Saturday to Sunday), "28 Dec for 3 nights". Month-day without a year means the next occurrence (roll the year forward if already past). "3 nights in January" has no exact dates: return nulls, never guess. Check-out must be after check-in and neither may be in the past.
-- Location: extract the destination place name as written (e.g. Goa, Manali, Rishikesh), or null.
+- Guest counts: "6 friends" / "6 dost" / "hum 4 log" / "4 of us" / "family of 5" give guestCount; "2 adults 1 child" sums to 3. "With friends" or "dost ke saath" without a number does not give a guest count; do not invent one. "With parent" / "with mom" / "with dad" means 2 guests; "with parents" / "mummy papa" means 3 guests, unless an explicit count is given.
+- Dates: extract checkIn/checkOut as ISO YYYY-MM-DD only when explicitly stated: "28 Dec to 2 Jan", "28 December se 2 January tak", "next weekend" (the upcoming Saturday to Sunday), "28 Dec for 3 nights", "next weekend for 4 nights" (check-in that Saturday, check-out 4 nights later). An explicit "N nights" with a weekend or date anchor always sets check-out = check-in + N nights. Month-day without a year means the next occurrence (roll the year forward if already past). "3 nights in January" has no exact dates: return nulls, never guess. Check-out must be after check-in and neither may be in the past.
+- Location: extract the destination place name, correcting obvious typos to the intended city (e.g. "japiur" = Jaipur, "manli" = Manali, "goaa" = Goa), or null.
 Return a JSON object with: tripDurationDays (number or null), budgetPerNight (number in INR or null), guestCount (number or null), location (string or null), checkIn (ISO date or null), checkOut (ISO date or null), purpose (short string), requirements (array of objects with key and importance).
 Allowed requirement keys only: ${Object.keys(REQUIREMENTS).join(', ')}.
 Importance must be an integer from 1 to 3. Remote work implies wifi and workspace. ${
   preferenceOnly
     ? 'This request refines an existing search. Do not extract location, trip duration, guest count, or dates (checkIn/checkOut null). Only include needs the guest explicitly describes; do not infer accessibility, mobility, or family needs from travel companions.'
-    : 'If the guest says they are travelling with their parents and does not specify accessibility needs, include ground_floor_or_elevator as a low-importance preference, not a medical or mobility claim. If no guest count is given and the guest travels with both parents, count three guests.'
+    : 'If the guest is travelling with a parent, parents, family, or an elderly/senior companion and does not specify accessibility needs, include family_friendly and ground_floor_or_elevator as low-importance preferences, not a medical or mobility claim. Guest minimums: one parent/companion = 2 guests, both parents = 3 guests, unless an explicit count is given.'
 } Do not infer sensitive traits. Return valid JSON only.`;
 
 
@@ -89,7 +109,7 @@ const FALLBACK_PHRASES = {
   quiet: ['quiet', 'peaceful', 'shaant', 'shant', 'sukoon', 'secluded', 'bheed nahi', 'shor nahi'],
   family_friendly: [
     'family', 'parivaar', 'parivar', 'bacche', 'bachche', 'kids', 'children',
-    'parents', 'mummy papa', 'maa papa', 'amma appa',
+    'parents', 'parent', 'mummy papa', 'maa papa', 'amma appa', 'elderly', 'senior',
   ],
   kitchen: ['kitchen', 'khana banana', 'khana banane', 'cooking', 'rasoi'],
   parking: ['parking', 'gaadi', 'car parking'],
@@ -98,6 +118,10 @@ const FALLBACK_PHRASES = {
     'beachfront', 'beach house', 'beach stay', 'beach ke paas', 'beach',
     'sea view', 'ocean view', 'seaside', 'sea side', 'by the sea',
     'samundar ke paas', 'samundar', 'samundra',
+  ],
+  hills: [
+    'hill station', 'in the hills', ' hills ', ' hills,', ' hill ',
+    'mountains', 'mountain', 'pahadon', 'pahado', 'pahadi', 'pahad',
   ],
   pool: ['pool', 'swimming'],
   late_checkout: [
@@ -114,6 +138,81 @@ const FALLBACK_DESTINATIONS = [
   'Varanasi', 'Kochi', 'Pondicherry', 'Munnar', 'Nainital', 'Dehradun', 'Agra',
   'Varkala', 'Puri', 'Gokarna',
 ];
+
+
+// Fuzzy destination matching for common typos ("japiur", "manli").
+// Damerau distance counts an adjacent transposition as one edit.
+// Exact names always win; fuzzy matching is deliberately conservative
+// (known cities of 5+ letters, distance <= 2, unambiguous best match)
+// so ordinary trip words do not turn into destinations. Goa is the
+// one short exception: a duplicated trailing letter ("goaa").
+const damerauDistance = (a, b) => {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j += 1) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + cost,
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return rows[a.length][b.length];
+};
+
+const FUZZY_STOPWORDS = new Set([
+  'trip', 'with', 'parent', 'parents', 'sath', 'saath', 'nights', 'night',
+  'weekend', 'next', 'family', 'quiet', 'beach', 'friends', 'budget',
+  'under', 'stay', 'villa', 'hotel', 'room', 'pool', 'wifi', 'work',
+  'hills', 'goal', 'good', 'near', 'place', 'places', 'want', 'need',
+]);
+
+const findDestination = (description) => {
+  const text = ` ${String(description || '').toLowerCase()} `;
+  const exact = FALLBACK_DESTINATIONS.find(
+    (place) => text.includes(` ${place.toLowerCase()} `) || text.includes(` ${place.toLowerCase()},`),
+  );
+  if (exact) return exact;
+
+  const tokens = [...text.matchAll(/[a-z]+/g)].map((match) => match[0]);
+  let best = null;
+  for (const [tokenIndex, token] of tokens.entries()) {
+    if (token.length < 4 || FUZZY_STOPWORDS.has(token)) continue;
+    const candidates = [];
+    for (const place of FALLBACK_DESTINATIONS) {
+      const city = place.toLowerCase();
+      let distance = null;
+      if (city.length >= 5 && Math.abs(token.length - city.length) <= 2) {
+        const value = damerauDistance(token, city);
+        if (value <= 2) distance = value;
+      } else if (
+        city.length < 5
+        && token.length === city.length + 1
+        && token.startsWith(city)
+        && token.at(-1) === token.at(-2)
+      ) {
+        distance = 1;
+      }
+      if (distance !== null) candidates.push({ place, distance });
+    }
+    if (!candidates.length) continue;
+    candidates.sort((a, b) => a.distance - b.distance);
+    // Ambiguous typo (equally close to two cities): do not guess.
+    if (candidates.length > 1 && candidates[0].distance === candidates[1].distance) continue;
+    const candidate = { ...candidates[0], tokenIndex };
+    if (!best
+      || candidate.distance < best.distance
+      || (candidate.distance === best.distance && candidate.tokenIndex < best.tokenIndex)) {
+      best = candidate;
+    }
+  }
+  return best?.place || null;
+};
 
 const hasExplicitPhrase = (text, phrases) => phrases.some((phrase) => {
   let index = text.indexOf(phrase);
@@ -147,11 +246,21 @@ export const parseTripDescriptionFallback = (description, today = kolkataToday()
     .map(([key]) => ({
       key,
       label: REQUIREMENTS[key].label,
-      importance: key === 'beachfront' || key === 'ground_floor_or_elevator' ? 3 : 2,
+      importance: ['beachfront', 'hills', 'ground_floor_or_elevator'].includes(key) ? 3 : 2,
     }));
-  const location = FALLBACK_DESTINATIONS.find(
-    (place) => text.includes(` ${place.toLowerCase()} `) || text.includes(` ${place.toLowerCase()},`),
-  ) || null;
+  // Travelling with a parent / family / elderly companion implies
+  // step-free + family-friendly needs (low importance: a preference,
+  // not a mobility claim), so ranking shows scores + checklist.
+  if (hasFamilyCompanion(description)) {
+    for (const key of ['ground_floor_or_elevator', 'family_friendly']) {
+      if (!requirements.some((need) => need.key === key)) {
+        requirements.push({ key, label: REQUIREMENTS[key].label, importance: 2 });
+      }
+    }
+    const order = Object.keys(FALLBACK_PHRASES);
+    requirements.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  }
+  const location = findDestination(description);
   const { checkIn, checkOut } = parseTripDates(description, today);
   return {
     tripDurationDays: null,
@@ -198,8 +307,13 @@ export const extractTripNeeds = async (
   // also mentions amenities (the Jaipur-for-a-beach-stay bug). Merge those
   // two deterministic detections so the understood chips stay truthful.
   const fallback = parseTripDescriptionFallback(description, today);
+  // Companion-inferred needs merge too (except preference-only
+  // refinements, which must not infer from companions): the model
+  // dropping "with parent" must not collapse search to place-only.
   const explicit = fallback.requirements
-    .filter((need) => ['beachfront', 'late_checkout'].includes(need.key));
+    .filter((need) => ['beachfront', 'hills', 'late_checkout'].includes(need.key)
+      || (!preferenceOnly && hasFamilyCompanion(description)
+        && ['ground_floor_or_elevator', 'family_friendly'].includes(need.key)));
   for (const need of explicit) {
     if (!requirements.some((existing) => existing.key === need.key)) {
       requirements.push(need);
@@ -213,12 +327,18 @@ export const extractTripNeeds = async (
   const modelDates = preferenceOnly
     ? { checkIn: null, checkOut: null }
     : sanitizeTripDates(result.checkIn, result.checkOut, today);
-  const dates = modelDates.checkIn
+  // Deterministic explicit dates/guests beat the model: it returns
+  // Sat->Sun for "next weekend for 4 nights" and 1 guest for
+  // "with parent", both contradicted by the text itself.
+  const dates = preferenceOnly
     ? modelDates
-    : (preferenceOnly ? modelDates : { checkIn: fallback.checkIn, checkOut: fallback.checkOut });
+    : (fallback.checkIn
+      ? { checkIn: fallback.checkIn, checkOut: fallback.checkOut }
+      : modelDates);
   const guestCount = preferenceOnly
     ? null
-    : (Number.isFinite(guests) && guests > 0 ? Math.min(guests, 20) : fallback.guestCount);
+    : (fallback.guestCount
+      || (Number.isFinite(guests) && guests > 0 ? Math.min(guests, 20) : null));
 
   return {
     tripDurationDays: Number.isFinite(duration) && duration > 0 ? Math.min(duration, 90) : null,
@@ -226,9 +346,10 @@ export const extractTripNeeds = async (
     guestCount,
     location: preferenceOnly
       ? null
-      : (typeof result.location === 'string' && result.location.trim()
-        ? result.location.slice(0, 100)
-        : fallback.location),
+      : (fallback.location
+        || (typeof result.location === 'string' && result.location.trim()
+          ? (findDestination(result.location) || result.location.slice(0, 100))
+          : null)),
     checkIn: dates.checkIn,
     checkOut: dates.checkOut,
     purpose: typeof result.purpose === 'string' ? result.purpose.slice(0, 120) : '',
@@ -256,13 +377,16 @@ const matchesNeed = (listing, requirementKey) => {
     ...(Array.isArray(listing.amenities) ? listing.amenities : []),
   ].filter((value) => typeof value === 'string').join(' ').toLowerCase();
   if (keywordMatches(searchableText, requirement.keywords)) return true;
-  if (requirementKey !== 'beachfront') return false;
+  if (requirementKey !== 'beachfront' && requirementKey !== 'hills') return false;
 
   const categoryText = [listing.category, listing.property_type, listing.propertyType, listing.type]
     .filter((value) => typeof value === 'string')
     .join(' ')
     .toLowerCase();
-  if (keywordMatches(categoryText, ['beachfront', 'beach houses', 'beach house', 'beach stay', 'beach'])) {
+  const categoryKeywords = requirementKey === 'beachfront'
+    ? ['beachfront', 'beach houses', 'beach house', 'beach stay', 'beach']
+    : ['mountain cabins', 'mountains', 'mountain', 'hills', 'hill'];
+  if (keywordMatches(categoryText, categoryKeywords)) {
     return true;
   }
   const locationText = [
@@ -273,7 +397,8 @@ const matchesNeed = (listing, requirementKey) => {
     listing.location?.city,
     listing.location?.state,
   ].filter((value) => typeof value === 'string').join(' ').toLowerCase();
-  return COASTAL_PLACES.some((place) => keywordMatches(locationText, [place]));
+  const places = requirementKey === 'beachfront' ? COASTAL_PLACES : HILL_PLACES;
+  return places.some((place) => keywordMatches(locationText, [place]));
 };
 
 export const scoreListing = (listing, needs) => {
@@ -305,10 +430,11 @@ export const scoreListing = (listing, needs) => {
   if (locationMatches) points += 10;
 
   const rawScore = availableWeight ? Math.round((points / availableWeight) * 100) : 0;
-  const beachfrontMissing = missingRequirementKeys.includes('beachfront');
+  const placeIntentMissing = ['beachfront', 'hills']
+    .some((key) => missingRequirementKeys.includes(key));
   return {
-    // A non-beach fallback must not score like a strong beach match.
-    score: beachfrontMissing ? Math.min(rawScore, 49) : rawScore,
+    // A non-beach/non-hill fallback must not score like a strong match.
+    score: placeIntentMissing ? Math.min(rawScore, 49) : rawScore,
     matchedRequirements,
     missingRequirements,
     matchedRequirementKeys,

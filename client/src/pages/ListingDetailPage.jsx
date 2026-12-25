@@ -53,6 +53,7 @@ import {
 import { formatINR } from '../utils/currency';
 import TripFitBreakdown from '../components/listings/TripFitBreakdown';
 import ListingReviews from '../components/listings/ListingReviews';
+import WaysToReach from '../components/listings/WaysToReach';
 import CalendarPicker from '../components/listings/CalendarPicker';
 import UserAvatar from '../components/common/UserAvatar';
 import SafeImage from '../components/common/SafeImage';
@@ -1085,6 +1086,8 @@ const ListingDetailPage = () => {
           </div>
         )}
       </section>
+
+      <WaysToReach destinationCity={listing.location?.city} checkIn={checkIn} />
 
       {/* Things to know */}
       <section className="border-t border-slate-200 py-8" aria-label="Things to know">

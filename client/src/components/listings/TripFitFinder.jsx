@@ -39,9 +39,16 @@ const EXAMPLES = [
 // Trip Fit is the homepage hero: describe the trip in your own language
 // (English / Hindi / Hinglish), we extract the needs, show what we
 // understood as editable chips, and re-rank the stays below.
-const formatChipDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', {
-  day: 'numeric', month: 'short',
-});
+// Chip dates show the year when it is not the current one, matching
+// the capsule ("2 Jan 2027" after a late-December search rolls over).
+const formatChipDate = (value) => {
+  const date = new Date(`${value}T00:00:00`);
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+  });
+};
 
 // `context` is the unified search state owned by HomePage
 // ({ place, checkIn, checkOut, guests }); this component edits the
@@ -173,8 +180,9 @@ const TripFitFinder = forwardRef(({
       requirements,
       budgetPerNight: Number.isFinite(budget) && budget > 0 ? budget : null,
     };
-    // Only fields the text explicitly stated join the unified
-    // context; absent place/dates/guests keep their current values.
+    // A new submission replaces the previous search: only fields the
+    // text explicitly stated survive, absent ones are cleared by the
+    // reducer (stale beach chips must not leak into a Manali trip).
     const explicitContext = {};
     if (needs.location) explicitContext.place = needs.location;
     if (needs.checkIn) {
@@ -190,7 +198,7 @@ const TripFitFinder = forwardRef(({
     setError('');
     setNotice(usedFallback ? 'Matched on your device — tweak the chips below if I got anything wrong.' : '');
     publish(next, descriptionText, explicitContext);
-    if (Object.keys(explicitContext).length) onParsedContext?.(explicitContext);
+    onParsedContext?.(explicitContext);
     scrollToResults();
     return true;
   };
@@ -212,7 +220,29 @@ const TripFitFinder = forwardRef(({
         needsOnly: true,
         includeContext: true,
       });
-      if (!applyParsed(data.data.needs, false, value)) {
+      // Deterministic local parsing grounds explicit context even if
+      // the model/server drops it: a typo'd place ("japiur" -> Jaipur,
+      // which also drives the route strip), companion guest minimum
+      // ("parent k sath" = 2), and explicit dates/nights.
+      const local = parseTripDescriptionFallback(value);
+      const serverNeeds = data.data.needs || {};
+      const merged = {
+        ...serverNeeds,
+        // Hills is a place intent: restore it deterministically if the
+        // model dropped it, or plains stays rank for a hills trip.
+        requirements: [
+          ...(serverNeeds.requirements || []),
+          ...local.requirements.filter(
+            (need) => need.key === 'hills'
+              && !(serverNeeds.requirements || []).some((existing) => existing.key === 'hills'),
+          ),
+        ],
+        location: local.location || serverNeeds.location || null,
+        guestCount: Math.max(local.guestCount || 0, serverNeeds.guestCount || 0) || null,
+        checkIn: local.checkIn || serverNeeds.checkIn || null,
+        checkOut: local.checkIn ? local.checkOut : (serverNeeds.checkOut || null),
+      };
+      if (!applyParsed(merged, false, value)) {
         applyParsed(parseTripDescriptionFallback(value), true, value);
       }
     } catch {
@@ -413,6 +443,7 @@ const TripFitFinder = forwardRef(({
 
   const hasUnderstood = Boolean(parsed && (
     parsed.requirements.length || parsed.budgetPerNight
+    || context?.place || context?.checkIn
   ));
   const contextPlace = context?.place || '';
   const contextCheckIn = context?.checkIn || '';
@@ -557,13 +588,6 @@ const TripFitFinder = forwardRef(({
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-medium text-stone-800">Here’s what I understood</h2>
               <span className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={clearTripFit}
-                  className="text-xs font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 transition hover:text-stone-800"
-                >
-                  Clear Trip Fit
-                </button>
                 <button
                   type="button"
                   onClick={clearAll}

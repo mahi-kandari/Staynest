@@ -13,6 +13,7 @@ import ReviewSubmissionForm from '../components/listings/ReviewSubmissionForm';
 import { STATUS_PILLS, bookingDisplayStatus, canCheckIn } from '../utils/bookingStatus';
 import SafeImage from '../components/common/SafeImage';
 import WelcomeModal from '../components/bookings/WelcomeModal';
+import { GettingThereStrip } from '../components/listings/RoutePlanner';
 
 const DashboardPage = () => {
   const { user } = useAuth();
@@ -276,6 +277,18 @@ const DashboardPage = () => {
                     </button>
                   )}
                 </div>
+
+                {/* Upcoming trip: how to actually get there, tickets
+                    expand inline; check-in date drives live bus fares. */}
+                {displayStatus === 'confirmed' && listing.location?.city && (
+                  <div className="w-full md:basis-full">
+                    <GettingThereStrip
+                      destinationCity={listing.location.city}
+                      date={String(booking.checkIn).slice(0, 10)}
+                      className=""
+                    />
+                  </div>
+                )}
 
                 {canReview && !isCancelled && !(booking.hasReview && booking.hasHostReview) && reviewOpenId === booking._id && (
                   <div className="w-full md:basis-full">

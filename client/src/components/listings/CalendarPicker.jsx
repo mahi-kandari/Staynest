@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { isBookedNight, rangeCrossesBooked } from '../../utils/bookingStatus';
+import { isBookedNight, rangeCrossesBooked, todayInKolkata } from '../../utils/bookingStatus';
+import { kolkataToday } from '../../utils/tripDates';
 
 // Shared month calendar for the classic capsule and the Trip Fit
 // understood card, so both editors pick dates identically.
 // onSelect(isoDate) fires per click; the parent owns target
 // (check-in vs check-out) and what happens next (glide / close).
-const CalendarPicker = ({ checkIn, checkOut, target, onSelect, bookedRanges = [], className = '' }) => {
+const CalendarPicker = ({ checkIn, checkOut, target, onSelect, bookedRanges = [], className = '', singleLabel = '' }) => {
   const [calendarMonth, setCalendarMonth] = useState(() => {
-    const today = new Date();
-    const anchor = checkIn ? new Date(`${checkIn}T00:00:00`) : today;
+    const anchor = checkIn ? new Date(`${checkIn}T00:00:00`) : kolkataToday();
     return new Date(anchor.getFullYear(), anchor.getMonth(), 1);
   });
 
@@ -20,19 +20,27 @@ const CalendarPicker = ({ checkIn, checkOut, target, onSelect, bookedRanges = []
     date.setDate(start.getDate() + index);
     return date;
   });
-  const todayValue = new Date().toISOString().slice(0, 10);
-  const thisMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  // "Today" is the Asia/Kolkata date, wherever the guest's device is.
+  const todayValue = todayInKolkata();
+  const kolkataNow = kolkataToday();
+  const thisMonth = new Date(kolkataNow.getFullYear(), kolkataNow.getMonth(), 1);
 
   return (
     <div className={`rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl ${className}`}>
-      <div className="mx-auto mb-5 flex max-w-sm rounded-full bg-slate-100 p-1 text-center text-sm font-semibold">
-        <span className={`flex-1 rounded-full px-4 py-2 ${target === 'checkIn' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
-          Check-in
-        </span>
-        <span className={`flex-1 rounded-full px-4 py-2 ${target === 'checkOut' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
-          Check-out
-        </span>
-      </div>
+      {singleLabel ? (
+        <div className="mx-auto mb-5 flex max-w-sm rounded-full bg-slate-100 p-1 text-center text-sm font-semibold">
+          <span className="flex-1 rounded-full bg-white px-4 py-2 shadow-sm">{singleLabel}</span>
+        </div>
+      ) : (
+        <div className="mx-auto mb-5 flex max-w-sm rounded-full bg-slate-100 p-1 text-center text-sm font-semibold">
+          <span className={`flex-1 rounded-full px-4 py-2 ${target === 'checkIn' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
+            Check-in
+          </span>
+          <span className={`flex-1 rounded-full px-4 py-2 ${target === 'checkOut' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>
+            Check-out
+          </span>
+        </div>
+      )}
       <div className="mb-4 flex items-center justify-between">
         <button
           type="button"

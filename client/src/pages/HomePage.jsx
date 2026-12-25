@@ -3,8 +3,9 @@ import api from '../api/axios';
 import CategoryFilter from '../components/listings/CategoryFilter';
 import ListingCard from '../components/listings/ListingCard';
 import TripFitFinder from '../components/listings/TripFitFinder';
-import NeedRails from '../components/listings/NeedRails';
+import NeedRails, { DestinationStays } from '../components/listings/NeedRails';
 import PromoCards from '../components/listings/PromoCards';
+import { ResultsRoutePlanner } from '../components/listings/RoutePlanner';
 import ActiveStayCard from '../components/bookings/ActiveStayCard';
 import CalendarPicker from '../components/listings/CalendarPicker';
 import { useSearch } from '../context/SearchContext';
@@ -13,6 +14,7 @@ import {
   dedupeListings,
   emptyPreferenceCounts,
   filterTripFitResults,
+  hasBeachfrontEvidence,
   recordCategoryPreference,
   recordTripFitPreferences,
   scoreTripNeeds,
@@ -86,6 +88,10 @@ const HomePage = () => {
   // implicit submit (Enter in Where) can never trigger a search.
   const searchIntentRef = useRef(false);
   const [allListings, setAllListings] = useState([]);
+  // Route planner destination ({city, date}) once a route search
+  // succeeds: need rails below give way to stays in that city.
+  // Clearing/hiding the planner restores the rails.
+  const [routeDestination, setRouteDestination] = useState(null);
   const location = useLocation();
   const [datePickerTarget, setDatePickerTarget] = useState('checkIn');
   const { user } = useAuth();
@@ -99,6 +105,7 @@ const HomePage = () => {
   const searchFormRef = useRef(null);
   const tripFitRef = useRef(null);
   const listingsRequestRef = useRef(0);
+  const pendingScrollRef = useRef(null);
 
   // Applied unified context drives the fetch: category + place +
   // guests + dates (availability) filter both Best fits and All stays
@@ -136,6 +143,18 @@ const HomePage = () => {
 
     fetchListings();
   }, [selectedCategory, appliedPlace, appliedCheckIn, appliedCheckOut, appliedGuests]);
+
+  // Deferred scroll (Browse homes): scrolling while the category fetch
+  // is loading lands on the dark footer once the skeleton grid shrinks
+  // to the real results, so wait until loading settles.
+  useEffect(() => {
+    if (loading || !pendingScrollRef.current) return;
+    const target = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    requestAnimationFrame(() => {
+      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, [loading]);
 
   // Keep the shared SearchContext (navbar / category strip) and the
   // unified category in step without either owning the other.
@@ -468,24 +487,60 @@ const HomePage = () => {
   };
 
   const rankedListings = useMemo(() => {
-    if (!tripNeeds || (!tripNeeds.requirements?.length && !tripNeeds.budgetPerNight)) return listings;
-    const originalOrder = new Map(listings.map((listing, index) => [listing._id, index]));
+    // Browse homes (Beachfront category): if no listing carries that
+    // exact category, fall back to stays with real beach evidence
+    // (Beach Houses category, beach wording, coastal place) so the
+    // grid the user scrolls to is never empty.
+    const source = (!tripFitIsActive(tripNeeds)
+      && selectedCategory === 'Beachfront' && listings.length === 0)
+      ? allListings.filter(hasBeachfrontEvidence)
+      : listings;
+    if (!tripNeeds || (!tripNeeds.requirements?.length && !tripNeeds.budgetPerNight)) {
+      // Place-only trip ("trip with friends in Manali"): the stays in
+      // that place, best-rated first — never an empty Best fits.
+      return [...source].sort((left, right) => (
+        (right.rating || 0) - (left.rating || 0)
+        || (right.reviewsCount || 0) - (left.reviewsCount || 0)
+      ));
+    }
+    const originalOrder = new Map(source.map((listing, index) => [listing._id, index]));
     // 0% stays are hidden; beachfront searches hard-filter to beach evidence when available.
-    return filterTripFitResults(listings, tripNeeds).sort((left, right) => {
+    return filterTripFitResults(source, tripNeeds).sort((left, right) => {
       const leftFit = scoreTripNeeds(left, tripNeeds);
       const rightFit = scoreTripNeeds(right, tripNeeds);
       return rightFit.score - leftFit.score
         || rightFit.matchedCount - leftFit.matchedCount
         || originalOrder.get(left._id) - originalOrder.get(right._id);
     });
-  }, [listings, tripNeeds]);
+  }, [listings, allListings, selectedCategory, tripNeeds]);
 
   const tripFitActive = tripFitIsActive(tripNeeds);
+  // Results-first layout after any Trip Fit submission, including a
+  // place-only trip with no needs to rank by.
+  const resultsFirst = tripFitActive || unified.tripSubmitted;
 
-  // Trip Fit explicit context (place/dates/guests from the text, or
-  // understood-card edits) joins the same unified state the capsule
-  // edits — absent fields keep their current values.
+  // All stays below the capsule/filter row — always rendered on the
+  // results screen, never a blank section. With Trip Fit needs it is
+  // the filtered set (including 0% matches Best fits hides). For a
+  // place-only trip it broadens to every stay across India (the place
+  // results already sit at the top), unless a category is picked, in
+  // which case the server-filtered set drives it.
+  const allStaysListings = useMemo(() => {
+    if (tripFitActive) return listings.length ? listings : allListings;
+    if (selectedCategory && selectedCategory !== 'All') {
+      if (listings.length) return listings;
+      const byCategory = allListings.filter((listing) => listing.category === selectedCategory);
+      return byCategory.length ? byCategory : allListings;
+    }
+    return allListings.length ? allListings : listings;
+  }, [tripFitActive, listings, allListings, selectedCategory]);
+
+  // A new Trip Fit text submission replaces the previous search:
+  // place/dates/guests the text did not state are cleared, and the
+  // category filter resets so it cannot hide the new results.
+  // Chip/capsule refinements merge via their own actions instead.
   const handleTripContext = (explicit) => {
+    setSelectedCategory('All');
     dispatchUnified({
       type: 'tripFitParsed',
       place: explicit.place,
@@ -505,6 +560,8 @@ const HomePage = () => {
 
   const handleClearAll = () => {
     dispatchUnified({ type: 'clearAll' });
+    dispatchUnified({ type: 'categorySelected', category: 'All' });
+    setSelectedCategory('All');
     setLocationInput('');
     setCheckIn('');
     setCheckOut('');
@@ -520,18 +577,34 @@ const HomePage = () => {
 
   const promoCards = (
     <PromoCards
-      onBrowseBeach={() => {
-        setSelectedCategory('Beachfront');
-        dispatchUnified({ type: 'categorySelected', category: 'Beachfront' });
-        recordCategorySignal('Beachfront');
-        // Idle: the stays grid is the results section. Trip Fit active:
-        // category browsing happens in the all-stays grid below the
-        // filter row, so scroll there instead of back to Best fits.
-        document.getElementById(tripFitActive ? 'all-stays' : 'trip-results')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      onBrowseAll={() => {
+        // Explore every stay: clear Trip Fit + classic search and
+        // reset the category to All Places, then scroll to the
+        // all-stays grid (the idle results section, "Stays across
+        // India"). Deferred until the refetch settles so the scroll
+        // cannot land past a shrinking skeleton grid on the footer;
+        // when nothing needs refetching, scroll after the layout
+        // has switched back to idle.
+        const willRefetch = selectedCategory !== 'All'
+          || Boolean(appliedPlace) || appliedGuests > 1 || datesApplied;
+        if (tripFitRef.current?.clearAll) {
+          tripFitRef.current.clearAll();
+        } else {
+          handleClearAll();
+        }
+        if (loading || willRefetch) {
+          pendingScrollRef.current = 'trip-results';
+        } else {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              document.getElementById('trip-results')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          });
+        }
       }}
       onApplyQuery={(query) => tripFitRef.current?.applyQuery(query)}
-      onDescribeTrip={() => tripFitRef.current?.focusEditor()}
+      onRouteDestination={setRouteDestination}
     />
   );
 
@@ -837,15 +910,27 @@ const HomePage = () => {
   const listingGridClass = 'grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-[15px] sm:grid-cols-[repeat(3,minmax(0,1fr))] md:grid-cols-[repeat(4,minmax(0,1fr))] lg:grid-cols-[repeat(5,minmax(0,1fr))] xl:grid-cols-[repeat(6,minmax(0,1fr))]';
 
   const resultsSection = (
-    <section aria-label="Stays">
-  <div id="trip-results" className="mb-3 scroll-mt-28">
+    <section aria-label="Stays" className={resultsFirst ? 'pt-8 sm:pt-10' : ''}>
+  <div id="trip-results" className={`${resultsFirst ? 'mb-7' : 'mb-3'} scroll-mt-28`}>
     <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
-      {tripFitActive ? 'Best fits for your trip' : 'Stays across India'}
-    </h2>
-    <p className="mt-0.5 text-sm text-slate-500">
       {tripFitActive
-        ? `${rankedListings.length} ${rankedListings.length === 1 ? 'stay matches' : 'stays match'} your trip${appliedPlace ? ` in ${appliedPlace}` : ''} — ranked by Trip Fit, best first.${datesApplied ? ` Available for ${datesLabel}.` : ' Dates not checked — add dates to see availability.'}`
-        : 'Describe your trip above and we’ll rank these for you.'}
+        ? 'Best fits for your trip'
+        : resultsFirst && appliedPlace
+          ? `Stays in ${appliedPlace}`
+          : resultsFirst
+            ? 'Stays for your trip'
+            : selectedCategory === 'Beachfront'
+              ? 'Beachfront retreats'
+              : 'Stays across India'}
+    </h2>
+    <p className={`${resultsFirst ? 'mt-2' : 'mt-0.5'} text-sm text-slate-500`}>
+      {tripFitActive
+        ? `${rankedListings.length} ${rankedListings.length === 1 ? 'stay matches' : 'stays match'} your trip${appliedPlace ? ` in ${appliedPlace}` : ''} — ranked by Trip Fit.${datesApplied ? '' : ' Dates not checked — add dates to see availability.'}`
+        : resultsFirst
+          ? `${rankedListings.length} ${rankedListings.length === 1 ? 'stay' : 'stays'}${appliedPlace ? ` in ${appliedPlace}` : ''}, best-rated first.${datesApplied ? ` Available for ${datesLabel}.` : ''} Add a preference above — pool, quiet, budget — and we’ll rank by Trip Fit.`
+          : selectedCategory === 'Beachfront'
+            ? `${rankedListings.length} beach ${rankedListings.length === 1 ? 'stay' : 'stays'} — sea, sand and slow mornings.`
+            : 'Describe your trip above and we’ll rank these for you.'}
     </p>
   </div>
 
@@ -872,12 +957,27 @@ const HomePage = () => {
         Retry
       </button>
     </div>
-  ) : listings.length === 0 ? (
+  ) : listings.length === 0 && rankedListings.length === 0 ? (
     <div className="py-24 text-center max-w-md mx-auto">
       <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-400 mb-4">
         <SearchX className="w-8 h-8" />
       </div>
-      {tripFitActive && datesApplied ? (
+      {resultsFirst && !tripFitActive ? (
+        <>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">
+            No stays{appliedPlace ? ` in ${appliedPlace}` : ''} yet
+          </h3>
+          <p className="text-sm text-slate-500 mb-6">
+            Try a nearby place, different dates, or describe the trip you want and we’ll rank stays across India.
+          </p>
+          <button
+            onClick={() => tripFitRef.current?.clearAll()}
+            className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-full shadow-sm transition cursor-pointer"
+          >
+            Show all listings
+          </button>
+        </>
+      ) : tripFitActive && datesApplied ? (
         <>
           <h3 className="text-lg font-bold text-slate-900 mb-1">No stays available for those dates match your trip</h3>
           <p className="text-sm text-slate-500 mb-6">
@@ -932,7 +1032,7 @@ const HomePage = () => {
   ) : (
     <div className={listingGridClass}>
       {rankedListings.map((listing) => (
-        <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
+        <ListingCard key={listing._id} listing={listing} tripNeeds={tripFitActive ? tripNeeds : null} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
       ))}
     </div>
   )}
@@ -950,7 +1050,9 @@ const HomePage = () => {
           All stays
         </h2>
         <p className="mt-0.5 text-sm text-slate-500">
-          Every stay, unranked — use the filters above to narrow it down.
+          {tripFitActive
+            ? 'Every stay, unranked — use the filters above to narrow it down.'
+            : 'Every stay across India, unranked — use the filters above to narrow it down.'}
         </p>
       </div>
       {loading ? (
@@ -967,14 +1069,14 @@ const HomePage = () => {
         </div>
       ) : error ? (
         <p className="py-10 text-center text-sm font-medium text-rose-500">{error}</p>
-      ) : listings.length === 0 ? (
+      ) : allStaysListings.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-500">
           No stays match these filters yet — try another category above.
         </p>
       ) : (
         <div className={listingGridClass}>
-          {listings.map((listing) => (
-            <ListingCard key={listing._id} listing={listing} tripNeeds={tripNeeds} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
+          {allStaysListings.map((listing) => (
+            <ListingCard key={listing._id} listing={listing} tripNeeds={tripFitActive ? tripNeeds : null} bookingContext={{ checkIn: appliedCheckIn, checkOut: appliedCheckOut, guests: appliedGuests }} />
           ))}
         </div>
       )}
@@ -984,7 +1086,7 @@ const HomePage = () => {
   return (
     <div>
       <ActiveStayCard />
-      {/* First screen (idle): navbar + hero + the 3 promo cards fill the
+      {/* First screen (idle): navbar + hero + the 4 feature cards fill the
           viewport exactly, so the first need rail starts below the fold.
           The hero flex-grows and centres its content, distributing any
           extra height above/below the headline group instead of leaving
@@ -994,7 +1096,7 @@ const HomePage = () => {
           the promo cards stack and may flow below the fold.
           Navbar is h-20 (5rem) + 1px border at the top of the page.
           Trip Fit active: no forced height, results follow the hero. */}
-      <div className={`flex flex-col ${tripFitActive ? '' : 'md:min-h-[calc(100svh-5rem-1px)]'}`}>
+      <div className={`flex flex-col ${resultsFirst ? '' : 'md:min-h-[calc(100svh-5rem-1px)]'}`}>
         <TripFitFinder
           ref={tripFitRef}
           onNeedsChange={handleNeedsChange}
@@ -1009,7 +1111,7 @@ const HomePage = () => {
           onClearTripFit={handleClearTripFit}
           onClearAll={handleClearAll}
         />
-        {!tripFitActive && (
+        {!resultsFirst && (
           <div className="relative z-20 mx-auto w-full max-w-[1600px] -translate-y-[5px] px-5 pb-8 sm:px-10 xl:px-20">
             {promoCards}
           </div>
@@ -1023,19 +1125,32 @@ const HomePage = () => {
           Idle (screenshot arrangement): need rails -> classic search +
           the one filter row -> stays grid (promo cards are in the first
           screen above, nudged 5px up, pb-8 before the first rail).
-          Trip Fit active: Best fits results first -> promo cards ->
-          classic search + the one filter row -> all-stays grid. No
-          need rails on the results screen. */}
+          Trip Fit active: Best fits results -> route heading row
+          (promo cards are fresh-main-page only; destination + check-in
+          date autofilled from the trip) -> classic search + the one
+          filter row -> all-stays grid. No need rails on the results
+          screen. Clearing the search returns to idle and the cards. */}
       <main className="relative z-20 mx-auto flex max-w-[1600px] flex-col gap-8 px-5 pb-12 sm:px-10 xl:px-20">
-        {tripFitActive ? (
+        {resultsFirst ? (
           <>
             {resultsSection}
-            {promoCards}
+            <ResultsRoutePlanner
+              key={`${appliedPlace}|${appliedCheckIn}`}
+              destinationCity={appliedPlace}
+              date={appliedCheckIn}
+            />
             {classicSearch}
             {allStaysSection}
           </>
         ) : (
           <>
+            {routeDestination ? (
+              <DestinationStays
+                city={routeDestination.city}
+                date={routeDestination.date}
+                listings={allListings}
+              />
+            ) : (
             <NeedRails
               listings={allListings}
               onApplyQuery={(query) => tripFitRef.current?.applyQuery(query)}
@@ -1043,6 +1158,7 @@ const HomePage = () => {
               tripNeeds={tripNeeds ? { ...tripNeeds, location: appliedPlace || null, guestCount: appliedGuests } : null}
               preferenceCounts={preferenceCounts}
             />
+            )}
             {classicSearch}
             {resultsSection}
           </>

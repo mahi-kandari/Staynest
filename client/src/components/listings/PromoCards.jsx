@@ -1,32 +1,52 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { IdleRoutePlanner } from './RoutePlanner';
 
-// Promo row: three wide white cards with 3D clay emoji icons,
-// a semibold headline and a pale pill button. Each button does something
-// real — browse a category, run a Trip Fit query, or jump to the hero.
-const PromoCards = ({ onBrowseBeach, onApplyQuery, onDescribeTrip }) => {
+// Promo row (fresh main page only — the Trip Fit results screen
+// replaces these with the route heading row): three wide white
+// cards with 3D clay emoji icons,
+// a semibold headline and a pale pill button. The first explores
+// every stay, the second is Trip Fit, and the third is Staynest's
+// second feature, Ways to reach, given equal billing instead of a
+// text link. The routes button expands the full From/To route
+// planner inline below the row and scrolls it into view;
+// Hide/Clear live in the planner.
+const PromoCards = ({ onBrowseAll, onApplyQuery, onRouteDestination }) => {
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const plannerRef = useRef(null);
+
+  useEffect(() => {
+    if (!plannerOpen) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    plannerRef.current?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, [plannerOpen]);
+
   const cards = [
     {
-      id: 'beach',
+      id: 'explore',
       icon: '/emoji/deckchair.webp',
-      headline: 'Explore beachfront retreats',
+      headline: 'Explore stays across India',
       button: 'Browse homes',
-      onClick: onBrowseBeach,
+      onClick: onBrowseAll,
     },
     {
-      id: 'workation',
+      id: 'trip-fit',
       icon: '/emoji/cabin.webp',
-      headline: 'Workation-ready in the hills',
+      headline: 'Stays that fit your trip',
       button: 'Find your fit',
       onClick: () => onApplyQuery?.(
         'A workation in the hills with fast wifi and a proper desk, somewhere quiet.',
       ),
     },
     {
-      id: 'unique',
-      icon: '/emoji/balloon.webp',
-      headline: 'Find unique stays for your trip',
-      button: 'Describe your trip',
-      onClick: onDescribeTrip,
+      id: 'routes',
+      icon: '/emoji/route-bus.webp',
+      headline: 'We plan how you get there',
+      button: plannerOpen ? 'Hide planner' : 'Plan my route',
+      onClick: () => { if (plannerOpen) onRouteDestination?.(null); setPlannerOpen((open) => !open); },
+      expanded: plannerOpen,
     },
   ];
 
@@ -52,6 +72,8 @@ const PromoCards = ({ onBrowseBeach, onApplyQuery, onDescribeTrip }) => {
               <button
                 type="button"
                 onClick={card.onClick}
+                aria-expanded={card.expanded}
+                aria-controls={card.id === 'routes' ? 'ways-to-reach-planner' : undefined}
                 className="mt-3 rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-rose-50 hover:text-rose-600"
               >
                 {card.button}
@@ -60,6 +82,12 @@ const PromoCards = ({ onBrowseBeach, onApplyQuery, onDescribeTrip }) => {
           </div>
         ))}
       </div>
+
+      {plannerOpen && (
+        <div ref={plannerRef} className="mt-4 scroll-mt-28">
+          <IdleRoutePlanner onHide={() => { setPlannerOpen(false); onRouteDestination?.(null); }} onDestinationChange={onRouteDestination} />
+        </div>
+      )}
     </section>
   );
 };

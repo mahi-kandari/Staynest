@@ -5,7 +5,7 @@ import { buildNeedRails, selectNeedRails } from '../../utils/tripFit';
 
 // Horizontal rails, organised by trip need instead of only by
 // destination. Tapping a rail heading runs that rail's Trip Fit query.
-const NeedRail = ({ rail, onApplyQuery }) => {
+const NeedRail = ({ rail, onApplyQuery, bookingContext }) => {
   const scrollerRef = useRef(null);
 
   const scrollBy = (direction) => {
@@ -18,18 +18,25 @@ const NeedRail = ({ rail, onApplyQuery }) => {
     <section aria-label={rail.title}>
       {/* Heading-to-cards mb-3 matches the stays grid heading. */}
       <div className="mb-3 flex items-end justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => onApplyQuery?.(rail.query)}
-          className="group text-left"
-          title={`Find stays like this: ${rail.query}`}
-        >
-          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900 group-hover:underline sm:text-2xl">
-            {rail.title}
-            <Sparkles className="h-4 w-4 text-rose-500 opacity-0 transition group-hover:opacity-100" />
-          </h2>
-          <p className="mt-0.5 text-sm text-slate-500">{rail.subtitle}</p>
-        </button>
+        {onApplyQuery ? (
+          <button
+            type="button"
+            onClick={() => onApplyQuery(rail.query)}
+            className="group text-left"
+            title={`Find stays like this: ${rail.query}`}
+          >
+            <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900 group-hover:underline sm:text-2xl">
+              {rail.title}
+              <Sparkles className="h-4 w-4 text-rose-500 opacity-0 transition group-hover:opacity-100" />
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500">{rail.subtitle}</p>
+          </button>
+        ) : (
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{rail.title}</h2>
+            {rail.subtitle && <p className="mt-0.5 text-sm text-slate-500">{rail.subtitle}</p>}
+          </div>
+        )}
         <div className="hidden shrink-0 gap-2 sm:flex">
           <button
             type="button"
@@ -64,7 +71,7 @@ const NeedRail = ({ rail, onApplyQuery }) => {
             key={listing._id}
             className="h-full w-[calc((100%-1rem)/2)] min-w-0 max-w-[calc((100%-1rem)/2)] flex-none basis-[calc((100%-1rem)/2)] snap-start sm:w-[calc((100%-2rem)/3)] sm:max-w-[calc((100%-2rem)/3)] sm:basis-[calc((100%-2rem)/3)] md:w-[calc((100%-3rem)/4)] md:max-w-[calc((100%-3rem)/4)] md:basis-[calc((100%-3rem)/4)] lg:w-[calc((100%-4rem)/5)] lg:max-w-[calc((100%-4rem)/5)] lg:basis-[calc((100%-4rem)/5)] xl:w-[calc((100%-5rem)/6)] xl:max-w-[calc((100%-5rem)/6)] xl:basis-[calc((100%-5rem)/6)]"
           >
-            <ListingCard listing={listing} />
+            <ListingCard listing={listing} bookingContext={bookingContext} />
           </div>
         ))}
       </div>
@@ -94,3 +101,47 @@ const NeedRails = ({ listings, onApplyQuery, userKey, tripNeeds, preferenceCount
 };
 
 export default NeedRails;
+
+// Route destination rail: once the homepage route planner finds a
+// way to a city, the need rails below it give way to stays in that
+// city only. Route cities are regions sometimes (Goa = Candolim /
+// Morjim listings), so match city/state/address against aliases.
+// No stays there yet: say so honestly and slide stays across India
+// instead, labelled as the fallback it is.
+const CITY_ALIASES = {
+  goa: ['goa', 'candolim', 'morjim'],
+  delhi: ['delhi'],
+  bengaluru: ['bengaluru', 'bangalore'],
+  rishikesh: ['rishikesh', 'tapovan'],
+  manali: ['manali'],
+  alleppey: ['alleppey', 'alappuzha'],
+};
+const listingPlaceText = (listing) => [
+  listing.location?.city, listing.city, listing.location?.state,
+  listing.state, listing.location?.address, listing.address,
+].filter(Boolean).join(' ').toLowerCase();
+
+export const DestinationStays = ({ city, date, listings }) => {
+  const aliases = CITY_ALIASES[city.trim().toLowerCase()] || [city.trim().toLowerCase()];
+  const inCity = listings
+    .filter((listing) => aliases.some((alias) => listingPlaceText(listing).includes(alias)))
+    .sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  const dateLabel = date
+    ? new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    : '';
+  const rail = inCity.length
+    ? {
+      id: 'route-destination',
+      title: `Your stay in ${city}`,
+      subtitle: `Places in ${city}${dateLabel ? ` · arriving ${dateLabel}` : ''}`,
+      listings: inCity,
+    }
+    : {
+      id: 'route-destination',
+      title: `Your stay in ${city}`,
+      subtitle: `No stays in ${city} yet — places across India meanwhile`,
+      listings: [...listings].sort((a, b) => (b.rating || 0) - (a.rating || 0)),
+    };
+  if (!rail.listings.length) return null;
+  return <NeedRail rail={rail} bookingContext={date ? { checkIn: date } : undefined} />;
+};

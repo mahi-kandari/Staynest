@@ -97,16 +97,19 @@ export const findTripFits = async (req, res) => {
       const fit = scoreListing(row, needs);
       return { row, fit };
     });
-    // Beachfront is a place intent: if any stay has beach evidence,
-    // inland stays cannot occupy Best-fits slots on pool/pet/budget alone.
-    const beachfrontRequired = needs.requirements
-      .some((need) => need.key === 'beachfront');
-    const beachfrontMatches = allScored.filter(
-      ({ fit }) => fit.matchedRequirementKeys.includes('beachfront'),
-    );
-    const scored = (beachfrontRequired && beachfrontMatches.length
-      ? beachfrontMatches
-      : allScored)
+    // Beachfront/hills are place intents: if any stay has beach/hill
+    // evidence, other stays cannot occupy Best-fits slots on
+    // pool/wifi/budget alone (Delhi/Gurugram for a hills workation).
+    let placeFiltered = allScored;
+    for (const key of ['beachfront', 'hills']) {
+      const required = needs.requirements.some((need) => need.key === key);
+      if (!required) continue;
+      const matches = placeFiltered.filter(
+        ({ fit }) => fit.matchedRequirementKeys.includes(key),
+      );
+      if (matches.length) placeFiltered = matches;
+    }
+    const scored = placeFiltered
       .sort((left, right) => right.fit.score - left.fit.score)
       .slice(0, 5)
       .map(({ row, fit }) => ({ listing: row, fit }));

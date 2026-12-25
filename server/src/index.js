@@ -16,6 +16,7 @@ import tripFitRoutes from './routes/tripFitRoutes.js';
 import messageRoutes from './routes/messageRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import routeRoutes from './routes/routeRoutes.js';
 
 // Fail fast at startup on a missing/weak JWT secret in production
 // (warn-only in development) instead of discovering it per-request.
@@ -68,6 +69,7 @@ app.use('/api/trip-fit', tripFitRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/routes', routeRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
