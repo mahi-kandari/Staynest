@@ -468,24 +468,25 @@ const TripFitFinder = forwardRef(({
   const chipButtonClass = 'rounded-full p-1 text-stone-500 transition hover:bg-white/70 hover:text-stone-800';
 
   return (
-    <section id="trip-fit-hero" className="relative flex flex-1 scroll-mt-24 items-center overflow-hidden px-4 pb-8 pt-10 sm:pt-12">
+    <section id="trip-fit-hero" className="relative flex flex-1 scroll-mt-24 items-center overflow-hidden px-4 pb-6 pt-6 sm:pb-8 sm:pt-12">
       <HeroBackdrop />
       {/* Content nudged 5px up per design feedback */}
       <div className="relative mx-auto w-full max-w-5xl -translate-y-[5px] text-center">
         <h1
           className="text-balance font-semibold tracking-[-0.02em] text-stone-800 md:whitespace-nowrap"
-          style={{ fontSize: 'clamp(1.9rem, 4.6vw, 3.5rem)', lineHeight: 1.08 }}
+          style={{ fontSize: 'clamp(1.65rem, 7.2vw, 3.5rem)', lineHeight: 1.1 }}
         >
           Describe your trip, in your own words
         </h1>
-        <p className="mx-auto mt-3 max-w-xl text-base leading-relaxed text-stone-500 sm:mt-4 sm:text-lg">
-          Tell us the vacation you actually want, and we’ll rank stays by how well they fit it.
+        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-stone-500 sm:mt-4 sm:text-lg">
+          <span className="sm:hidden">We rank stays by how well they fit your trip.</span>
+          <span className="hidden sm:inline">Tell us the vacation you actually want, and we’ll rank stays by how well they fit it.</span>
         </p>
 
         <form
           id="trip-fit-prompt"
           onSubmit={handleSubmit}
-          className={`relative mx-auto mt-8 max-w-[720px] origin-top rounded-[20px] border bg-white text-left shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] transition-all duration-500 ease-out focus-within:border-[#d8cec0] sm:mt-9 ${
+          className={`relative mx-auto mt-5 max-w-[720px] sm:mt-9 origin-top rounded-[20px] border bg-white text-left shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
             expanding
               ? 'scale-[1.015] border-rose-200 ring-4 ring-rose-200/60'
               : 'scale-100 border-[#e4ddd3] ring-0 ring-transparent'
@@ -509,7 +510,7 @@ const TripFitFinder = forwardRef(({
             minLength={8}
             maxLength={1000}
             rows={2}
-            placeholder="Parents ke saath Goa, seedhiyan nahi chahiye, shaant jagah, 3k ke andar…"
+            placeholder="Parents ke saath Goa, no stairs, 3k ke andar…"
             className="block max-h-[168px] w-full resize-none overflow-y-auto rounded-[20px] bg-transparent px-5 pb-16 pt-4 text-base leading-relaxed text-stone-800 outline-none placeholder:text-stone-400 sm:px-6 sm:text-lg"
           />
           {voiceState === 'recording' && (
@@ -569,14 +570,14 @@ const TripFitFinder = forwardRef(({
           </p>
         )}
 
-        <div className="mt-5 flex flex-wrap justify-center gap-2 px-1">
+        <div className="mt-4 flex flex-wrap justify-center gap-2 px-1 sm:mt-5">
           {EXAMPLES.map((example) => (
             <button
               key={example.label}
               type="button"
               disabled={loading || voiceState !== 'idle'}
               onClick={() => fillExample(example.sentence)}
-              className="min-h-11 whitespace-nowrap rounded-full border border-stone-200 bg-white/75 px-4 py-2.5 text-sm text-stone-600 backdrop-blur transition hover:border-stone-400 hover:text-stone-900 disabled:opacity-60"
+              className="min-h-10 whitespace-nowrap rounded-full border border-stone-200 bg-white/75 px-3.5 py-2 text-[13px] text-stone-600 backdrop-blur transition hover:border-stone-400 hover:text-stone-900 disabled:opacity-60 sm:min-h-11 sm:px-4 sm:py-2.5 sm:text-sm"
             >
               {example.label}
             </button>
