@@ -486,15 +486,16 @@ const TripFitFinder = forwardRef(({
         <form
           id="trip-fit-prompt"
           onSubmit={handleSubmit}
-          className={`relative mx-[2px] mt-8 max-w-[720px] origin-top rounded-[20px] border border-[#e4ddd3] bg-white text-left shadow-[0_18px_40px_-24px_rgba(87,64,45,0.45)] sm:mx-auto sm:mt-9 sm:shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
+          className={`relative mx-[2px] mt-8 max-w-[720px] origin-top rounded-[28px] border border-white/60 bg-stone-900/20 p-2 text-left shadow-[0_28px_60px_-28px_rgba(87,64,45,0.55)] backdrop-blur-xl backdrop-saturate-150 sm:mx-auto sm:mt-9 transition-all duration-500 ease-out ${
             expanding
-              ? 'scale-[1.015] border-rose-200 ring-4 ring-rose-200/60'
-              : 'scale-100 border-[#e4ddd3] ring-0 ring-transparent'
+              ? 'scale-[1.015] ring-4 ring-white/50'
+              : 'scale-100 ring-0 ring-transparent'
           }`}
         >
           <label htmlFor="trip-fit-description" className="sr-only">
             Describe your trip in your own words
           </label>
+          <div className="relative rounded-[22px] bg-white shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_30px_-18px_rgba(87,64,45,0.5)]">
           <textarea
             ref={textareaRef}
             id="trip-fit-description"
@@ -554,6 +555,10 @@ const TripFitFinder = forwardRef(({
               <ArrowUp className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
             )}
           </button>
+          </div>
+          <p className="flex items-center gap-1.5 px-3 pb-1.5 pt-2.5 text-[13px] font-medium text-white [text-shadow:0_1px_8px_rgba(87,64,45,0.45)]">
+            <span aria-hidden="true">✦</span> Your next stay is just a search away.
+          </p>
         </form>
 
         {(voiceState === 'recording' || voiceState === 'transcribing') && (
