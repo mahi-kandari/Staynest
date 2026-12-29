@@ -39,7 +39,7 @@ const Footer = () => (
             <h4 className="font-semibold text-slate-800 mb-3 text-sm">{column.title}</h4>
             <ul className="space-y-2">
               {column.links.map(([label, to]) => (
-                <li key={label}><Link to={to} className="hover:underline">{label}</Link></li>
+                <li key={label}><Link to={to} className="inline-block py-1.5 hover:underline">{label}</Link></li>
               ))}
             </ul>
           </div>

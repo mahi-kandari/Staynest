@@ -496,9 +496,9 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
       <div className="mx-2 mt-5">
       <form
         onSubmit={(e) => { e.preventDefault(); search(); }}
-        className="rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 md:rounded-full"
+        className="rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
       >
-        <div className="relative grid grid-cols-1 items-center md:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+        <div className="relative grid grid-cols-1 items-center lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
           <label className="relative mx-[6px] my-[3px] flex min-w-0 cursor-text items-center gap-3 rounded-full px-5 py-3 transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
             <MapPin className="h-6 w-6 shrink-0 text-slate-600" />
             <span className="min-w-0 flex-1">
@@ -522,7 +522,7 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
             title="Swap cities"
             className="z-10 mx-auto flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-slate-900 hover:text-slate-900 motion-safe:duration-300 motion-safe:hover:rotate-180"
           >
-            <ArrowLeftRight className="h-[22px] w-[22px] rotate-90 md:rotate-0" strokeWidth={2} />
+            <ArrowLeftRight className="h-[22px] w-[22px] rotate-90 lg:rotate-0" strokeWidth={2} />
           </button>
           <label className="relative mx-[6px] my-[3px] flex min-w-0 cursor-text items-center gap-3 rounded-full px-5 py-3 transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
             <MapPin className="h-6 w-6 shrink-0 text-slate-600" />
@@ -582,7 +582,7 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
           <button
             type="submit"
             disabled={status === 'loading'}
-            className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60 md:w-auto md:-translate-x-[4px] md:justify-self-start md:rounded-full"
+            className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60 lg:w-auto lg:-translate-x-[4px] lg:justify-self-start lg:rounded-full"
           >
             <Search className="h-4 w-4" aria-hidden="true" />
             {status === 'loading' ? 'Finding…' : 'Find routes'}
@@ -593,7 +593,7 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
               onClick={clear}
               aria-label="Clear route search"
               title="Clear"
-              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 md:ml-2 md:mt-0 md:-translate-x-[4px]"
+              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:ml-2 lg:mt-0 lg:-translate-x-[4px]"
             >
               <X className="h-5 w-5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:rotate-90 motion-safe:group-hover:scale-110" strokeWidth={2} />
             </button>
@@ -802,9 +802,9 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
       <div className="mx-2 mt-5">
         <form
           onSubmit={(e) => { e.preventDefault(); search(); }}
-          className="rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 md:rounded-full"
+          className="rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
         >
-          <div className="relative grid grid-cols-1 items-center md:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+          <div className="relative grid grid-cols-1 items-center lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
             <label className="relative mx-[6px] my-[3px] flex min-w-0 cursor-text items-center gap-3 rounded-full px-5 py-3 transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
               <MapPin className="h-6 w-6 shrink-0 text-slate-600" />
               <span className="min-w-0 flex-1">
@@ -827,7 +827,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
               title="Swap cities"
               className="z-10 mx-auto flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-slate-900 hover:text-slate-900 motion-safe:duration-300 motion-safe:hover:rotate-180"
             >
-              <ArrowLeftRight className="h-[22px] w-[22px] rotate-90 md:rotate-0" strokeWidth={2} />
+              <ArrowLeftRight className="h-[22px] w-[22px] rotate-90 lg:rotate-0" strokeWidth={2} />
             </button>
             <label className="relative mx-[6px] my-[3px] flex min-w-0 cursor-text items-center gap-3 rounded-full px-5 py-3 transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
               <MapPin className="h-6 w-6 shrink-0 text-slate-600" />
@@ -887,7 +887,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
             <button
               type="submit"
               disabled={status === 'loading'}
-              className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60 md:w-auto md:-translate-x-[4px] md:justify-self-start md:rounded-full"
+              className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60 lg:w-auto lg:-translate-x-[4px] lg:justify-self-start lg:rounded-full"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               {status === 'loading' ? 'Finding…' : 'Find routes'}
@@ -897,7 +897,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
               onClick={clear}
               aria-label="Clear route search"
               title="Clear"
-              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 md:ml-2 md:mt-0 md:-translate-x-[4px]"
+              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:ml-2 lg:mt-0 lg:-translate-x-[4px]"
             >
               <X className="h-5 w-5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:rotate-90 motion-safe:group-hover:scale-110" strokeWidth={2} />
             </button>

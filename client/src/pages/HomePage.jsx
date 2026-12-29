@@ -616,10 +616,10 @@ const HomePage = () => {
   <form
     ref={searchFormRef}
     onSubmit={handleSearch}
-    className="relative rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 md:rounded-full"
+    className="relative rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
   >
     <div
-      className="relative grid grid-cols-1 items-center md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
+      className="relative grid grid-cols-1 items-center lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
     >
       {/* Sliding highlight: one pill that glides between segments as
           each input completes (Where -> When -> Check out -> Who). */}
@@ -679,7 +679,7 @@ const HomePage = () => {
             className="w-full bg-transparent text-base text-slate-700 outline-none placeholder:text-slate-500"
           />
         </span>
-        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 lg:block" />
       </label>
         {showSuggestions && (
           <div
@@ -750,7 +750,7 @@ const HomePage = () => {
           <span className="block text-xs font-semibold text-slate-900">When</span>
           <span className={`block truncate text-base ${checkIn ? 'text-slate-700' : 'text-slate-500'}`}>{formatDateLabel(checkIn, 'Add dates')}</span>
         </span>
-        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 lg:block" />
       </button>
       <button
         type="button"
@@ -770,7 +770,7 @@ const HomePage = () => {
           <span className="block text-xs font-semibold text-slate-900">Check out</span>
           <span className={`block truncate text-base ${checkOut ? 'text-slate-700' : 'text-slate-500'}`}>{formatDateLabel(checkOut, 'Add dates')}</span>
         </span>
-        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 md:block" />
+        <span aria-hidden="true" className="absolute right-0 top-1/2 hidden h-8 w-px -translate-y-1/2 bg-slate-200 lg:block" />
       </button>
       <button
         type="button"
@@ -808,7 +808,7 @@ const HomePage = () => {
         type="submit"
         onClick={() => { searchIntentRef.current = true; }}
         aria-describedby={searchHint ? 'capsule-search-hint' : undefined}
-        className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 md:mr-3 md:w-auto md:justify-self-start md:rounded-full"
+        className="relative z-10 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 lg:mr-3 lg:w-auto lg:justify-self-start lg:rounded-full"
       >
         <Search className="w-4 h-4" />
         Search
@@ -824,7 +824,7 @@ const HomePage = () => {
       />
     )}
     {showGuestPicker && (
-      <div className="absolute right-8 top-full z-40 mt-3 w-80 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
+      <div className="absolute right-0 top-full z-40 mt-3 w-80 max-w-[calc(100vw-2.5rem)] sm:right-8 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
         {[
           ['adults', 'Adults', 'Ages 13 or above'],
           ['children', 'Children', 'Ages 2–12'],

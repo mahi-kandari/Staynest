@@ -580,14 +580,14 @@ const ListingDetailPage = () => {
           <div className="flex items-center gap-1">
             {isOwner && !isGuestPreview && (
               <>
-                <Link to={`/listings/${id}/edit`} className="rounded-lg px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-100">Edit listing</Link>
-                <Link to={`/listings/${id}?preview=guest`} className="rounded-lg px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-100">Preview as guest</Link>
+                <Link to={`/listings/${id}/edit`} className="rounded-lg px-3 py-2.5 font-medium text-slate-700 transition hover:bg-slate-100">Edit listing</Link>
+                <Link to={`/listings/${id}?preview=guest`} className="rounded-lg px-3 py-2.5 font-medium text-slate-700 transition hover:bg-slate-100">Preview as guest</Link>
               </>
             )}
-            <button type="button" onClick={shareListing} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-100">
+            <button type="button" onClick={shareListing} className="flex items-center gap-1.5 rounded-lg px-3 py-2.5 font-medium text-slate-700 transition hover:bg-slate-100">
               <Share2 className="h-4 w-4" /> {shareNote || 'Share'}
             </button>
-            <button type="button" onClick={toggleSaved} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-100">
+            <button type="button" onClick={toggleSaved} className="flex items-center gap-1.5 rounded-lg px-3 py-2.5 font-medium text-slate-700 transition hover:bg-slate-100">
               <Heart className={`h-4 w-4 ${isSaved ? 'fill-rose-500 text-rose-500' : ''}`} />
               {isSaved ? 'Saved' : 'Save'}
             </button>

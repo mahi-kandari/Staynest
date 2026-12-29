@@ -53,7 +53,7 @@ const CategoryFilter = ({ tripNeeds = null, onCategorySelect = null }) => {
               type="button"
               onClick={() => { setSelectedCategory(cat.id); onCategorySelect?.(cat.id); }}
               aria-pressed={isSelected}
-              className={`group flex min-w-[88px] cursor-pointer flex-col items-center justify-center gap-2 border-b-2 pb-3 whitespace-nowrap transition ${
+              className={`group flex min-w-[72px] sm:min-w-[88px] cursor-pointer flex-col items-center justify-center gap-2 border-b-2 pb-3 whitespace-nowrap transition ${
                 isSelected
                   ? 'border-slate-900 font-semibold text-slate-900'
                   : 'border-transparent text-slate-700 hover:border-slate-300 hover:text-slate-900'

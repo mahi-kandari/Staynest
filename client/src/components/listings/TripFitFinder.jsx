@@ -569,14 +569,14 @@ const TripFitFinder = forwardRef(({
           </p>
         )}
 
-        <div className="no-scrollbar mt-5 flex flex-nowrap justify-start gap-2 overflow-x-auto px-1 sm:justify-center">
+        <div className="mt-5 flex flex-wrap justify-center gap-2 px-1">
           {EXAMPLES.map((example) => (
             <button
               key={example.label}
               type="button"
               disabled={loading || voiceState !== 'idle'}
               onClick={() => fillExample(example.sentence)}
-              className="whitespace-nowrap rounded-full border border-stone-200 bg-white/75 px-4 py-2 text-sm text-stone-600 backdrop-blur transition hover:border-stone-400 hover:text-stone-900 disabled:opacity-60"
+              className="min-h-11 whitespace-nowrap rounded-full border border-stone-200 bg-white/75 px-4 py-2.5 text-sm text-stone-600 backdrop-blur transition hover:border-stone-400 hover:text-stone-900 disabled:opacity-60"
             >
               {example.label}
             </button>

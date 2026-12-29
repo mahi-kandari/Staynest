@@ -121,14 +121,14 @@ const ListingCard = ({ listing, tripNeeds = null, bookingContext = null, onToggl
           <>
             <button
               onClick={prevImage}
-              className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/80 hover:bg-white text-slate-800 shadow opacity-0 group-hover:opacity-100 transition duration-200"
+              className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition duration-200 hover:bg-white md:h-8 md:w-8 md:opacity-0 md:group-hover:opacity-100 transition duration-200"
               aria-label="Previous image"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={nextImage}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/80 hover:bg-white text-slate-800 shadow opacity-0 group-hover:opacity-100 transition duration-200"
+              className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition duration-200 hover:bg-white md:h-8 md:w-8 md:opacity-0 md:group-hover:opacity-100 transition duration-200"
               aria-label="Next image"
             >
               <ChevronRight className="w-4 h-4" />

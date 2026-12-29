@@ -203,7 +203,7 @@ const Navbar = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-100 transition-all duration-200">
-      <div className="relative mx-auto max-w-[1600px] px-5 sm:px-10 xl:px-20">
+      <div className="relative mx-auto max-w-[1600px] px-4 sm:px-10 xl:px-20">
         <div className={`flex items-center justify-between transition-all duration-300 ${scrolled ? 'h-16' : 'h-20'}`}>
           {/* Logo */}
           <Link
@@ -388,7 +388,7 @@ const Navbar = () => {
 
               {/* Dropdown Menu */}
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in duration-150">
+                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in duration-150">
                   {user ? (
                     <>
                       <div className="px-4 py-2.5 border-b border-slate-100">
