@@ -72,37 +72,37 @@ function optionLabel(option) {
 // mode icon — via city — destination dot, like the earlier tickets.
 function JourneyLine({ option }) {
   const { chain, legs } = option;
-  const dash = <span className="mt-[11px] min-w-2 flex-1 border-t border-dashed border-slate-400" />;
+  const dash = <span className="mt-[11px] min-w-1 flex-1 border-t border-dashed border-slate-400 sm:min-w-2" />;
   const arrow = (
-    <span className="mt-[5px] flex shrink-0 items-center bg-slate-50 px-[2px] text-slate-500">
+    <span className="mt-[5px] hidden shrink-0 items-center bg-slate-50 px-[2px] text-slate-500 sm:flex">
       <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.2} />
     </span>
   );
   return (
-    <div className="mx-auto flex w-[82%] items-start px-2 pb-4 pt-9" aria-hidden="true">
+    <div className="mx-auto flex w-full items-start px-0 pb-4 pt-7 sm:w-[82%] sm:px-2 sm:pt-9" aria-hidden="true">
       {chain.map((city, i) => {
         const endpoint = i === 0 || i === chain.length - 1;
         const leg = legs[i];
         const Icon = leg ? (MODE_ICONS[leg.mode] || Bus) : null;
         return (
           <span key={i} className="contents">
-            <span className={`flex shrink-0 flex-col items-center gap-2 px-1 text-center ${endpoint ? 'w-14' : 'min-w-16'}`} title={city}>
+            <span className={`flex shrink-0 flex-col items-center gap-2 px-1 text-center ${endpoint ? 'w-11 sm:w-14' : 'min-w-10 sm:min-w-16'}`} title={city}>
               <span className={endpoint
                 ? 'mt-[7px] h-2.5 w-2.5 rounded-full bg-slate-900'
                 : 'mt-[8px] h-2 w-2 rounded-full border-2 border-slate-400 bg-white'}
               />
               <span className={endpoint
-                ? 'text-[19px] font-semibold leading-tight tracking-wide text-slate-900'
-                : 'whitespace-nowrap text-[13px] font-medium leading-tight text-slate-600'}
+                ? 'text-base font-semibold sm:text-[19px] leading-tight tracking-wide text-slate-900'
+                : 'whitespace-nowrap text-xs font-medium sm:text-[13px] leading-tight text-slate-600'}
               >
                 {endpoint ? cityCode(city) : city}
               </span>
             </span>
             {leg && (
-              <span className="mx-2 flex min-w-0 flex-1 items-start">
+              <span className="mx-1 flex min-w-0 flex-1 items-start sm:mx-2">
                 {dash}{arrow}{dash}
                 <span className="flex shrink-0 items-center justify-center bg-slate-50 px-[2px] text-slate-900">
-                  <Icon className="h-6 w-6" strokeWidth={1.6} />
+                  <Icon className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={1.6} />
                 </span>
                 {dash}{arrow}{dash}
               </span>
@@ -198,7 +198,7 @@ export default function RouteTickets({ options, date = '' }) {
                       return (
                         <li
                           key={j}
-                          className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto_2.25rem] items-center gap-x-5 py-4 md:grid-cols-[2.75rem_minmax(0,1fr)_8rem_10rem_2.25rem] md:gap-x-12"
+                          className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto_2.25rem] items-center gap-x-3 py-4 sm:gap-x-5 md:grid-cols-[2.75rem_minmax(0,1fr)_8rem_10rem_2.25rem] md:gap-x-12"
                           title={leg.note}
                         >
                           <span
@@ -209,11 +209,11 @@ export default function RouteTickets({ options, date = '' }) {
                           >
                             <Icon className="h-6 w-6" strokeWidth={1.6} />
                           </span>
-                          <span className="min-w-0 truncate text-base font-semibold leading-6 text-slate-900">
+                          <span className="min-w-0 break-words text-[15px] font-semibold leading-6 text-slate-900 sm:truncate sm:text-base">
                             {leg.from} <span className="font-normal text-slate-500">→</span> {leg.to}
                           </span>
                           <span className="text-left md:pl-6">
-                            <span className="block whitespace-nowrap text-sm font-medium leading-6 tabular-nums md:text-base text-slate-900">
+                            <span className="block whitespace-nowrap text-[13px] font-medium leading-6 tabular-nums sm:text-sm md:text-base text-slate-900">
                               {leg.durationHrs[0]}–{leg.durationHrs[1]} hrs
                             </span>
                           </span>
