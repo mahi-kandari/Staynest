@@ -339,7 +339,6 @@ const HomePage = () => {
     setActiveSearchSection(next);
     // Focus the segment so keyboard flow continues from the segment
     // the pill slid to (the input for Where, buttons elsewhere).
-    if (window.matchMedia('(pointer: coarse)').matches) return;
     requestAnimationFrame(() => {
       if (next === 'where') {
         whereInputRef.current?.focus?.({ preventScroll: true });
@@ -710,7 +709,7 @@ const HomePage = () => {
             id="where-suggestions"
             role="listbox"
             aria-label="Place suggestions"
-            className="relative z-50 mt-2 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl lg:absolute lg:left-0 lg:top-[calc(100%+14px)] lg:mt-0 lg:w-[min(420px,calc(100vw-2.5rem))]"
+            className="absolute left-0 right-0 top-[calc(100%+10px)] z-50 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl lg:right-auto lg:top-[calc(100%+14px)] lg:w-[min(420px,calc(100vw-2.5rem))]"
           >
             {locationSuggestions.length > 0 ? (
               locationSuggestions.map((suggestion, index) => (
@@ -850,11 +849,11 @@ const HomePage = () => {
         checkOut={checkOut}
         target={datePickerTarget}
         onSelect={selectDate}
-        className="relative z-50 mt-3 w-full lg:absolute lg:left-1/2 lg:top-full lg:w-[min(680px,calc(100vw-2rem))] lg:-translate-x-1/2"
+        className="absolute left-1/2 top-full z-50 mt-3 w-[min(680px,calc(100vw-2rem))] -translate-x-1/2"
       />
     )}
     {showGuestPicker && (
-      <div className="relative z-40 mt-3 w-full rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl lg:absolute lg:right-8 lg:top-full lg:w-80">
+      <div className="absolute right-0 top-full z-40 mt-3 w-80 max-w-[calc(100vw-2.5rem)] sm:right-8 rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-2xl">
         {[
           ['adults', 'Adults', 'Ages 13 or above'],
           ['children', 'Children', 'Ages 2–12'],
