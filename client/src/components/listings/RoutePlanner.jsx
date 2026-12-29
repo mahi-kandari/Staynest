@@ -749,10 +749,10 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
         </div>
         {!revealed && (
           <form
-            className="ml-auto flex flex-wrap items-center gap-2"
+            className="flex w-full flex-nowrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-wrap"
             onSubmit={(e) => { e.preventDefault(); search(); }}
           >
-            <label className="relative w-44 sm:w-52">
+            <label className="relative min-w-0 flex-1 sm:w-52 sm:flex-none">
               <MapPin className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <CityAutocomplete
                 value={origin}
