@@ -486,7 +486,7 @@ const TripFitFinder = forwardRef(({
         <form
           id="trip-fit-prompt"
           onSubmit={handleSubmit}
-          className={`relative mx-[2px] mt-8 max-w-[720px] origin-top rounded-[20px] border border-white/50 bg-white/25 text-left shadow-[0_24px_50px_-20px_rgba(159,18,57,0.55)] backdrop-blur-xl backdrop-saturate-150 sm:mx-auto sm:mt-9 sm:border-[#e4ddd3] sm:bg-white sm:shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] sm:backdrop-blur-none transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
+          className={`relative mx-[2px] mt-8 max-w-[720px] origin-top rounded-[20px] border border-white/70 bg-rose-500/20 ring-1 ring-white/40 text-left shadow-[0_24px_50px_-20px_rgba(159,18,57,0.55)] backdrop-blur-xl backdrop-saturate-150 sm:mx-auto sm:mt-9 sm:border-[#e4ddd3] sm:bg-white sm:ring-0 sm:shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] sm:backdrop-blur-none transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
             expanding
               ? 'scale-[1.015] border-rose-200 ring-4 ring-rose-200/60'
               : 'scale-100 border-[#e4ddd3] ring-0 ring-transparent'
@@ -511,7 +511,7 @@ const TripFitFinder = forwardRef(({
             maxLength={1000}
             rows={2}
             placeholder="Parents ke saath Goa, no stairs, 3k ke andar…"
-            className="block max-h-[168px] w-full resize-none overflow-y-auto rounded-[20px] bg-transparent px-5 pb-16 pt-4 text-base leading-relaxed text-white outline-none placeholder:text-white/85 [text-shadow:0_1px_8px_rgba(159,18,57,0.35)] sm:px-6 sm:text-lg sm:text-stone-800 sm:placeholder:text-stone-400 sm:[text-shadow:none]"
+            className="block max-h-[168px] w-full resize-none overflow-y-auto rounded-[20px] bg-transparent min-h-[132px] px-5 pb-20 pt-5 text-base font-medium leading-relaxed text-white outline-none placeholder:font-medium placeholder:text-white [text-shadow:0_1px_10px_rgba(159,18,57,0.55)] sm:min-h-0 sm:pb-16 sm:pt-4 sm:font-normal sm:placeholder:font-normal sm:px-6 sm:text-lg sm:text-stone-800 sm:placeholder:text-stone-400 sm:[text-shadow:none]"
           />
           {voiceState === 'recording' && (
             <span className="absolute bottom-6 right-[112px] text-xs font-medium tabular-nums text-rose-600" aria-hidden="true">
@@ -531,7 +531,7 @@ const TripFitFinder = forwardRef(({
             className={`absolute bottom-3 right-[60px] flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
               voiceState === 'recording'
                 ? 'animate-pulse border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                : 'border-white/50 bg-white/30 text-white backdrop-blur-md hover:bg-white/50 sm:border-stone-200 sm:bg-white sm:text-stone-600 sm:backdrop-blur-none sm:hover:border-rose-200 sm:hover:bg-rose-50 sm:hover:text-rose-600'
+                : 'border-white/80 bg-white text-stone-800 shadow-md hover:bg-rose-50 sm:border-stone-200 sm:bg-white sm:text-stone-600 sm:backdrop-blur-none sm:hover:border-rose-200 sm:hover:bg-rose-50 sm:hover:text-rose-600'
             }`}
           >
             {voiceState === 'transcribing' ? (
