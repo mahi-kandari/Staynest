@@ -192,6 +192,7 @@ const ListingDetailPage = () => {
   const [shareNote, setShareNote] = useState('');
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
+  const galleryTouchX = useRef(null);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [amenitiesOpen, setAmenitiesOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -1138,14 +1139,23 @@ const ListingDetailPage = () => {
       {/* Gallery modal */}
       {galleryOpen && images.length > 0 && (
         <Modal title="All photos" onClose={() => setGalleryOpen(false)} wide>
-          <div className="relative overflow-hidden rounded-3xl bg-slate-100">
+          <div
+            className="relative touch-pan-y overflow-hidden rounded-3xl bg-slate-100"
+            onTouchStart={(e) => { galleryTouchX.current = e.touches[0].clientX; }}
+            onTouchEnd={(e) => {
+              if (galleryTouchX.current === null) return;
+              const dx = e.changedTouches[0].clientX - galleryTouchX.current;
+              galleryTouchX.current = null;
+              if (Math.abs(dx) >= 40) stepGallery(dx < 0 ? 1 : -1);
+            }}
+          >
             <SafeImage src={images[galleryIndex]} alt={`${listing.title} ${galleryIndex + 1}`} className="max-h-[65vh] min-h-[240px] w-full object-contain" />
             {images.length > 1 && (
               <>
-                <button type="button" onClick={() => stepGallery(-1)} aria-label="Previous photo" className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-white p-2 shadow transition hover:scale-105">
+                <button type="button" onClick={() => stepGallery(-1)} aria-label="Previous photo" className="absolute left-3 top-1/2 hidden -translate-y-1/2 rounded-full bg-white p-2 shadow transition hover:scale-105 lg:block">
                   <ChevronLeft className="h-5 w-5" />
                 </button>
-                <button type="button" onClick={() => stepGallery(1)} aria-label="Next photo" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-white p-2 shadow transition hover:scale-105">
+                <button type="button" onClick={() => stepGallery(1)} aria-label="Next photo" className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-full bg-white p-2 shadow transition hover:scale-105 lg:block">
                   <ChevronRight className="h-5 w-5" />
                 </button>
               </>

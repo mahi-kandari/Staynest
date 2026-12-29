@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, Heart, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { formatINR } from '../../utils/currency';
@@ -51,6 +51,34 @@ const ListingCard = ({ listing, tripNeeds = null, bookingContext = null, onToggl
     setCurrentImageIndex((prev) => (prev - 1 + images.length) % images.length);
   };
 
+  // Swipe on the thumbnail (mobile/tablet have no arrows): a horizontal
+  // swipe steps the photo and must not open the listing.
+  const touchStart = useRef(null);
+  const swipedRef = useRef(false);
+  const onTouchStart = (e) => {
+    const t = e.touches[0];
+    touchStart.current = { x: t.clientX, y: t.clientY };
+    swipedRef.current = false;
+  };
+  const onTouchEnd = (e) => {
+    if (!touchStart.current || images.length < 2) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStart.current.x;
+    const dy = t.clientY - touchStart.current.y;
+    touchStart.current = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipedRef.current = true;
+    setCurrentImageIndex((prev) => dx < 0
+      ? (prev + 1) % images.length
+      : (prev - 1 + images.length) % images.length);
+  };
+  const onCardClick = (e) => {
+    if (swipedRef.current) {
+      e.preventDefault();
+      swipedRef.current = false;
+    }
+  };
+
   const toggleLike = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -70,12 +98,13 @@ const ListingCard = ({ listing, tripNeeds = null, bookingContext = null, onToggl
   return (
     <Link
       to={listingHref}
+      onClick={onCardClick}
       className="group flex h-full w-full min-w-0 max-w-full cursor-pointer flex-col"
     >
       {/* Image Container with aspect ratio. Fixed aspect + absolutely
           positioned img so intrinsic image size can never stretch the
           card; min-w-0/max-w-full stop long titles widening it either. */}
-      <div className="relative mb-2.5 aspect-[20/19] w-full shrink-0 overflow-hidden rounded-[20px] bg-slate-100">
+      <div className="relative mb-2.5 aspect-[20/19] w-full shrink-0 touch-pan-y overflow-hidden rounded-[20px] bg-slate-100" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <SafeImage
           src={images[currentImageIndex]}
           alt={listing.title}
@@ -121,14 +150,14 @@ const ListingCard = ({ listing, tripNeeds = null, bookingContext = null, onToggl
           <>
             <button
               onClick={prevImage}
-              className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition duration-200 hover:bg-white md:h-8 md:w-8 md:opacity-0 md:group-hover:opacity-100 transition duration-200"
+              className="absolute left-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 opacity-0 shadow transition duration-200 hover:bg-white lg:flex lg:group-hover:opacity-100"
               aria-label="Previous image"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={nextImage}
-              className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition duration-200 hover:bg-white md:h-8 md:w-8 md:opacity-0 md:group-hover:opacity-100 transition duration-200"
+              className="absolute right-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-800 opacity-0 shadow transition duration-200 hover:bg-white lg:flex lg:group-hover:opacity-100"
               aria-label="Next image"
             >
               <ChevronRight className="w-4 h-4" />
