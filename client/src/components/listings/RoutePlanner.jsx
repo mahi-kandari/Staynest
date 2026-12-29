@@ -802,7 +802,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
       <div className="mx-2 mt-5">
         <form
           onSubmit={(e) => { e.preventDefault(); search(); }}
-          className="rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
+          className="relative rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
         >
           <div className="relative grid grid-cols-1 items-center lg:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
             <label className="relative mx-[6px] my-[3px] flex min-w-0 cursor-text items-center gap-3 rounded-full px-5 py-3 transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
@@ -826,7 +826,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
               onClick={() => { setOrigin(destination); setDestination(origin); }}
               aria-label="Swap from and to cities"
               title="Swap cities"
-              className="z-10 mx-auto flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-slate-900 hover:text-slate-900 motion-safe:duration-300 motion-safe:hover:rotate-180"
+              className="absolute right-5 top-[54px] z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-slate-900 hover:text-slate-900 motion-safe:duration-300 motion-safe:hover:rotate-180 lg:static lg:mx-auto lg:self-center"
             >
               <ArrowLeftRight className="h-[22px] w-[22px] rotate-90 lg:rotate-0" strokeWidth={2} />
             </button>
