@@ -545,7 +545,7 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
               onClick={toggleDate}
               aria-expanded={dateOpen}
               aria-label="Travel date"
-              className={`mx-[6px] my-[3px] flex w-[calc(100%-12px)] cursor-pointer items-center gap-3 rounded-full px-5 py-3 text-left transition-colors hover:bg-slate-50 ${dateOpen ? 'bg-slate-50' : ''}`}
+              className={`relative mx-[6px] my-[3px] flex w-[calc(100%-12px)] cursor-pointer items-center gap-3 rounded-full px-5 py-3 text-left transition-colors hover:bg-slate-50 ${dateOpen ? 'bg-slate-50' : ''}`}
             >
               <CalendarDays className="h-6 w-6 shrink-0 text-slate-600" />
               <span className="min-w-0">
@@ -593,7 +593,7 @@ export function IdleRoutePlanner({ onHide, onDestinationChange, prefillCity = ''
               onClick={clear}
               aria-label="Clear route search"
               title="Clear"
-              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:ml-2 lg:mt-0 lg:-translate-x-[4px]"
+              className="group mt-2 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-base font-semibold text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:mx-auto lg:ml-2 lg:mt-0 lg:h-[52px] lg:w-[52px] lg:shrink-0 lg:self-center lg:rounded-full lg:px-0 lg:py-0 lg:-translate-x-[4px]"
             >
               <X className="h-5 w-5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:rotate-90 motion-safe:group-hover:scale-110" strokeWidth={2} />
             </button>
@@ -819,6 +819,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
                   panelOffsetX={-36} panelOffsetY={24}
                 />
               </span>
+              <span aria-hidden="true" className="absolute bottom-0 left-5 right-5 h-px bg-slate-200 lg:hidden" />
             </label>
             <button
               type="button"
@@ -843,6 +844,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
                   panelOffsetX={-36} panelOffsetY={24}
                 />
               </span>
+              <span aria-hidden="true" className="absolute bottom-0 left-5 right-5 h-px bg-slate-200 lg:hidden" />
             </label>
             <div ref={dateWrapRef} className="relative">
               <button
@@ -850,7 +852,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
                 onClick={toggleDate}
                 aria-expanded={dateOpen}
                 aria-label="Travel date"
-                className={`mx-[6px] my-[3px] flex w-[calc(100%-12px)] cursor-pointer items-center gap-3 rounded-full px-5 py-3 text-left transition-colors hover:bg-slate-50 ${dateOpen ? 'bg-slate-50' : ''}`}
+                className={`relative mx-[6px] my-[3px] flex w-[calc(100%-12px)] cursor-pointer items-center gap-3 rounded-full px-5 py-3 text-left transition-colors hover:bg-slate-50 ${dateOpen ? 'bg-slate-50' : ''}`}
               >
                 <CalendarDays className="h-6 w-6 shrink-0 text-slate-600" />
                 <span className="min-w-0">
@@ -861,6 +863,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
                       : new Date(`${travelDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </span>
                 </span>
+                <span aria-hidden="true" className="absolute bottom-0 left-5 right-5 h-px bg-slate-200 lg:hidden" />
               </button>
               {dateOpen && datePanelPos && createPortal(
                 <div
@@ -897,9 +900,10 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
               onClick={clear}
               aria-label="Clear route search"
               title="Clear"
-              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:ml-2 lg:mt-0 lg:-translate-x-[4px]"
+              className="group mt-2 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-base font-semibold text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 lg:mx-auto lg:ml-2 lg:mt-0 lg:h-[52px] lg:w-[52px] lg:shrink-0 lg:self-center lg:rounded-full lg:px-0 lg:py-0 lg:-translate-x-[4px]"
             >
               <X className="h-5 w-5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:rotate-90 motion-safe:group-hover:scale-110" strokeWidth={2} />
+              <span className="lg:hidden">Clear</span>
             </button>
           </div>
         </form>
