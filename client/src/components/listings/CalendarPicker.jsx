@@ -89,7 +89,7 @@ const CalendarPicker = ({ checkIn, checkOut, target, onSelect, bookedRanges = []
               key={value}
               type="button"
               disabled={disabled || date.getMonth() !== calendarMonth.getMonth()}
-              onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); if (!disabled && date.getMonth() === calendarMonth.getMonth()) onSelect(value); }} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSelect(value); }}
+              onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSelect(value); }}
               title={booked ? 'Already booked' : undefined}
               aria-label={booked ? `${value} — already booked` : value}
               className={`mx-auto h-10 w-10 rounded-full text-sm ${

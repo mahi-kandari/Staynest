@@ -106,6 +106,24 @@ const HomePage = () => {
   const tripFitRef = useRef(null);
   const listingsRequestRef = useRef(0);
   const pendingScrollRef = useRef(null);
+  // iOS ghost-click guard: after a tap selects a suggestion/date, the
+  // popover closes and the layout shifts, so Safari's synthesized
+  // click can land on whatever moved under the finger (a listing).
+  // Swallow clicks for a short window after such a selection.
+  const ghostClickUntilRef = useRef(0);
+  useEffect(() => {
+    const swallowGhostClick = (event) => {
+      if (Date.now() < ghostClickUntilRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener('click', swallowGhostClick, true);
+    return () => document.removeEventListener('click', swallowGhostClick, true);
+  }, []);
+  const armGhostClickGuard = () => {
+    ghostClickUntilRef.current = Date.now() + 600;
+  };
 
   // Applied unified context drives the fetch: category + place +
   // guests + dates (availability) filter both Best fits and All stays
@@ -404,7 +422,8 @@ const HomePage = () => {
 
   // Picking a place fills Where and slides the capsule to When.
   const selectLocationSuggestion = (suggestion) => {
-    setLocationInput(suggestion.value);
+    armGhostClickGuard();
+    setLocationInput(suggestion.value || suggestion.label || '');
     advanceToSegment('checkIn');
   };
 
@@ -476,6 +495,7 @@ const HomePage = () => {
   };
 
   const selectDate = (value) => {
+    armGhostClickGuard();
     if (datePickerTarget === 'checkIn') {
       setCheckIn(value);
       if (checkOut && value >= checkOut) setCheckOut('');
@@ -704,7 +724,6 @@ const HomePage = () => {
                     // the pill glides where -> when without blinking.
                     event.preventDefault();
                     event.stopPropagation();
-                    selectLocationSuggestion(suggestion);
                   }}
                   onClick={(event) => {
                     event.preventDefault();
