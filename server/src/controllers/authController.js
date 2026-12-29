@@ -43,7 +43,7 @@ export const registerUser = async (req, res) => {
     });
   } catch (error) {
     if (error.code === '23505') {
-      return res.status(400).json({ success: false, message: 'An account with this email already exists' });
+      return res.status(400).json({ success: false, message: 'An account with this email already exists. Please log in instead.' });
     }
     res.status(500).json({ success: false, message: error.message });
   }
@@ -53,12 +53,15 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide email and password' });
+      return res.status(400).json({ success: false, message: 'Please enter both your email and password.' });
     }
     const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.trim().toLowerCase()]);
     const user = rows[0];
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      return res.status(401).json({ success: false, message: 'Invalid email or password' });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'No account found with this email. Please sign up first.' });
+    }
+    if (!(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ success: false, message: 'Incorrect password for this email. Please try again.' });
     }
     const { rows: favoriteRows } = await pool.query(
       'SELECT listing_id FROM favorites WHERE user_id = $1',

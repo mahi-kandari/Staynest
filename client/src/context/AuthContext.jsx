@@ -62,7 +62,7 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       return {
         success: false,
-        message: err.response?.data?.message || 'Login failed. Please check your credentials.',
+        message: err.response?.data?.message || (err.response ? 'Login failed. Please try again.' : 'Could not reach Staynest. Check your connection and try again.'),
       };
     }
   };
@@ -89,7 +89,7 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       return {
         success: false,
-        message: err.response?.data?.message || 'Registration failed. Please try again.',
+        message: err.response?.data?.message || (err.response ? 'Registration failed. Please try again.' : 'Could not reach Staynest. Check your connection and try again.'),
       };
     }
   };

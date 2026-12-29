@@ -95,8 +95,9 @@ export default function WaysToReach({ destinationCity, checkIn }) {
           </button>
           {showClear && (
             <button type="button" onClick={clear} aria-label="Clear route search" title="Clear"
-              className="group mx-auto mt-2 flex h-[52px] w-[52px] shrink-0 items-center justify-center self-center rounded-full border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 md:ml-2 md:mt-0 md:-translate-x-[4px]">
+              className="group mt-2 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-base font-semibold text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 md:mx-auto md:ml-2 md:mt-0 md:h-[52px] md:w-[52px] md:shrink-0 md:self-center md:rounded-full md:px-0 md:py-0 md:-translate-x-[4px]">
               <X className="h-5 w-5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:rotate-90 motion-safe:group-hover:scale-110" strokeWidth={2} />
+              <span className="md:hidden">Clear</span>
             </button>
           )}
         </div>
