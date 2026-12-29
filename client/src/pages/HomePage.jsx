@@ -616,7 +616,7 @@ const HomePage = () => {
   <form
     ref={searchFormRef}
     onSubmit={handleSearch}
-    className="relative rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
+    className="relative z-30 rounded-3xl border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/5 lg:rounded-full"
   >
     <div
       className="relative grid grid-cols-1 items-center lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
@@ -823,7 +823,7 @@ const HomePage = () => {
         checkOut={checkOut}
         target={datePickerTarget}
         onSelect={selectDate}
-        className="absolute left-1/2 top-full z-40 mt-3 w-[min(680px,calc(100vw-2rem))] -translate-x-1/2"
+        className="absolute left-1/2 top-full z-50 mt-3 w-[min(680px,calc(100vw-2rem))] -translate-x-1/2"
       />
     )}
     {showGuestPicker && (
