@@ -266,7 +266,7 @@ export function GettingThereStrip({ destinationCity, date = '', className = 'mb-
               value={origin}
               onChange={setOrigin}
               cities={cities}
-              placeholder="From… e.g. Chandigarh"
+              placeholder="From… e.g. Goa"
               ariaLabel={`Travelling to ${destinationCity} from`}
               inputClassName={inputClass}
             />
@@ -758,7 +758,7 @@ export function ResultsRoutePlanner({ destinationCity = '', date = '' }) {
                 value={origin}
                 onChange={setOrigin}
                 cities={cities}
-                placeholder="From… e.g. Chandigarh"
+                placeholder="From… e.g. Goa"
                 ariaLabel="Travelling from"
                 inputClassName={inputClass}
               />
