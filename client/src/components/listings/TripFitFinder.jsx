@@ -468,7 +468,7 @@ const TripFitFinder = forwardRef(({
   const chipButtonClass = 'rounded-full p-1 text-stone-500 transition hover:bg-white/70 hover:text-stone-800';
 
   return (
-    <section id="trip-fit-hero" className="relative flex flex-1 scroll-mt-24 items-center overflow-hidden px-4 pb-6 pt-6 sm:pb-8 sm:pt-12">
+    <section id="trip-fit-hero" className="relative flex min-h-[calc(100svh-3.5rem-7rem)] flex-1 scroll-mt-24 items-center overflow-hidden px-4 pb-10 pt-10 sm:min-h-0 sm:pb-8 sm:pt-12">
       <HeroBackdrop />
       {/* Content nudged 5px up per design feedback */}
       <div className="relative mx-auto w-full max-w-5xl -translate-y-[5px] text-center">
@@ -486,7 +486,7 @@ const TripFitFinder = forwardRef(({
         <form
           id="trip-fit-prompt"
           onSubmit={handleSubmit}
-          className={`relative mx-auto mt-5 max-w-[720px] sm:mt-9 origin-top rounded-[20px] border bg-white text-left shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
+          className={`relative mx-[2px] mt-8 max-w-[720px] origin-top rounded-[20px] border border-white/50 bg-white/25 text-left shadow-[0_24px_50px_-20px_rgba(159,18,57,0.55)] backdrop-blur-xl backdrop-saturate-150 sm:mx-auto sm:mt-9 sm:border-[#e4ddd3] sm:bg-white sm:shadow-[0_24px_50px_-32px_rgba(87,64,45,0.45)] sm:backdrop-blur-none transition-all duration-500 ease-out focus-within:border-[#d8cec0] ${
             expanding
               ? 'scale-[1.015] border-rose-200 ring-4 ring-rose-200/60'
               : 'scale-100 border-[#e4ddd3] ring-0 ring-transparent'
@@ -511,7 +511,7 @@ const TripFitFinder = forwardRef(({
             maxLength={1000}
             rows={2}
             placeholder="Parents ke saath Goa, no stairs, 3k ke andar…"
-            className="block max-h-[168px] w-full resize-none overflow-y-auto rounded-[20px] bg-transparent px-5 pb-16 pt-4 text-base leading-relaxed text-stone-800 outline-none placeholder:text-stone-400 sm:px-6 sm:text-lg"
+            className="block max-h-[168px] w-full resize-none overflow-y-auto rounded-[20px] bg-transparent px-5 pb-16 pt-4 text-base leading-relaxed text-white outline-none placeholder:text-white/85 [text-shadow:0_1px_8px_rgba(159,18,57,0.35)] sm:px-6 sm:text-lg sm:text-stone-800 sm:placeholder:text-stone-400 sm:[text-shadow:none]"
           />
           {voiceState === 'recording' && (
             <span className="absolute bottom-6 right-[112px] text-xs font-medium tabular-nums text-rose-600" aria-hidden="true">
@@ -531,7 +531,7 @@ const TripFitFinder = forwardRef(({
             className={`absolute bottom-3 right-[60px] flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
               voiceState === 'recording'
                 ? 'animate-pulse border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                : 'border-stone-200 bg-white text-stone-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600'
+                : 'border-white/50 bg-white/30 text-white backdrop-blur-md hover:bg-white/50 sm:border-stone-200 sm:bg-white sm:text-stone-600 sm:backdrop-blur-none sm:hover:border-rose-200 sm:hover:bg-rose-50 sm:hover:text-rose-600'
             }`}
           >
             {voiceState === 'transcribing' ? (
@@ -570,7 +570,7 @@ const TripFitFinder = forwardRef(({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap justify-center gap-2 px-1 sm:mt-5">
+        <div className="mt-6 flex flex-wrap justify-center gap-2 px-1 sm:mt-5">
           {EXAMPLES.map((example) => (
             <button
               key={example.label}

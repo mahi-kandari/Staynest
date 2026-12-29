@@ -204,7 +204,7 @@ const Navbar = () => {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-100 transition-all duration-200">
       <div className="relative mx-auto max-w-[1600px] px-4 sm:px-10 xl:px-20">
-        <div className={`flex items-center justify-between transition-all duration-300 ${scrolled ? 'h-16' : 'h-20'}`}>
+        <div className={`flex items-center justify-between transition-all duration-300 ${scrolled ? 'h-14 sm:h-16' : 'h-14 sm:h-20'}`}>
           {/* Logo */}
           <Link
             to="/"
