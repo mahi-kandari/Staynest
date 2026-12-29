@@ -5,6 +5,7 @@ import { HOST_STATS_COLUMNS, hostStatsJoins } from '../utils/hostStats.js';
 import { createNotificationSafe } from '../utils/notifications.js';
 import { ensureCheckInReminders } from '../utils/checkInReminders.js';
 import { sendServerError } from '../middleware/errorHandler.js';
+import { fullyBookedRanges, remainingRooms } from '../utils/roomInventory.js';
 import {
   BLOCKING_BOOKING_STATUSES,
   BOOKING_CONFLICT_MESSAGE,
@@ -46,7 +47,7 @@ const bookingSelect = `
     l.country AS listing_country, l.price AS listing_price,
     l.cleaning_fee AS listing_cleaning_fee, l.service_fee AS listing_service_fee,
     l.check_in_time AS listing_check_in_time, l.check_out_time AS listing_check_out_time,
-    l.guests AS listing_guests, l.bedrooms AS listing_bedrooms, l.beds AS listing_beds,
+    l.guests AS listing_guests, l.bedrooms AS listing_bedrooms, l.total_rooms AS listing_total_rooms, l.beds AS listing_beds,
     l.bathrooms AS listing_bathrooms, l.amenities AS listing_amenities,
     l.images AS listing_images, l.host_id AS listing_host_id,
     l.rating AS listing_rating, l.review_count AS listing_review_count,
@@ -68,7 +69,7 @@ const isValidDate = (date) => date instanceof Date && !Number.isNaN(date.getTime
 
 export const createBooking = async (req, res) => {
   try {
-    const { listingId, checkIn, checkOut, guestsCount, expectedTotal } = req.body;
+    const { listingId, checkIn, checkOut, guestsCount, expectedTotal, rooms } = req.body;
     if (!listingId || !checkIn || !checkOut) {
       return res.status(400).json({ success: false, message: 'Please provide listing ID, check-in, and check-out dates' });
     }
@@ -77,6 +78,11 @@ export const createBooking = async (req, res) => {
     if (guestsCount === undefined || guestsCount === null || guestsCount === ''
       || !Number.isInteger(guestCount) || guestCount < 1) {
       return res.status(400).json({ success: false, message: 'Guests must be a whole number of at least 1' });
+    }
+    // Rooms requested (hotels); omitted means 1, as before.
+    const roomsBooked = rooms === undefined || rooms === null || rooms === '' ? 1 : Number(rooms);
+    if (!Number.isInteger(roomsBooked) || roomsBooked < 1) {
+      return res.status(400).json({ success: false, message: 'Rooms must be a whole number of at least 1' });
     }
     const hasExpectedTotal = expectedTotal !== undefined && expectedTotal !== null && expectedTotal !== '';
     const expectedTotalValue = hasExpectedTotal ? Number(expectedTotal) : null;
@@ -114,29 +120,54 @@ export const createBooking = async (req, res) => {
         error.status = 400;
         throw error;
       }
-      if (guestCount > listing.guests) {
-        const error = new Error(`This listing accommodates up to ${listing.guests} guests`);
+      const totalRooms = Math.max(1, Math.round(Number(listing.total_rooms) || 1));
+      if (roomsBooked > totalRooms) {
+        const error = new Error(totalRooms === 1
+          ? 'This is an entire place — only 1 unit can be booked'
+          : `This property has ${totalRooms} rooms in total`);
         error.status = 400;
         throw error;
       }
-      // Half-open overlap against every live booking — including the
-      // same guest rebooking their own dates. Back-to-back stays
-      // (checkout day = next check-in day) do not conflict.
-      const { rows: conflicts } = await client.query(
-        `SELECT id FROM bookings
+      // Guest capacity scales with rooms booked (each hotel room
+      // sleeps listing.guests; entire places have total_rooms = 1).
+      if (guestCount > listing.guests * roomsBooked) {
+        const error = new Error(`This listing accommodates up to ${listing.guests * roomsBooked} guests`);
+        error.status = 400;
+        throw error;
+      }
+      // Per-night room occupancy against every live booking —
+      // including the same guest rebooking their own dates.
+      // Back-to-back stays (checkout day = next check-in day) do not
+      // conflict, and a hotel stays bookable while any room is free
+      // on every night of the range.
+      const { rows: overlapping } = await client.query(
+        `SELECT check_in, check_out, rooms_booked FROM bookings
          WHERE listing_id = $1 AND status = ANY($4)
-           AND check_in < $3 AND check_out > $2 LIMIT 1`,
+           AND check_in < $3 AND check_out > $2`,
         [listingId, checkInDate, checkOutDate, BLOCKING_BOOKING_STATUSES]
       );
-      if (conflicts[0]) {
-        const error = new Error(BOOKING_CONFLICT_MESSAGE);
+      const remaining = remainingRooms(
+        overlapping.map((row) => ({
+          checkIn: kolkataDate(row.check_in),
+          checkOut: kolkataDate(row.check_out),
+          roomsBooked: row.rooms_booked,
+        })),
+        totalRooms,
+        kolkataDate(checkInDate),
+        kolkataDate(checkOutDate),
+      );
+      if (roomsBooked > remaining) {
+        const error = new Error(remaining === 0
+          ? BOOKING_CONFLICT_MESSAGE
+          : `Only ${remaining} room${remaining === 1 ? '' : 's'} left for these dates`);
         error.status = 409;
         throw error;
       }
 
       const cleaningFee = Number(listing.cleaning_fee);
       const serviceFee = Number(listing.service_fee);
-      const totalPrice = totalNights * Number(listing.price) + cleaningFee + serviceFee;
+      // Nightly rate is per room; cleaning/service fees are per booking.
+      const totalPrice = totalNights * Number(listing.price) * roomsBooked + cleaningFee + serviceFee;
       // The guest booked against the total they saw; if the price
       // moved since, reject with the fresh total instead of silently
       // booking at a different amount.
@@ -149,13 +180,13 @@ export const createBooking = async (req, res) => {
       const { rows } = await client.query(
         `INSERT INTO bookings (
           id, listing_id, user_id, check_in, check_out, total_nights, nightly_price,
-          cleaning_fee, service_fee, total_price, guests_count, status, payment_status,
+          cleaning_fee, service_fee, total_price, guests_count, rooms_booked, status, payment_status,
           cancellation_policy, check_in_time, check_out_time
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'confirmed','pending',$12,$13,$14)
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'confirmed','pending',$13,$14,$15)
         RETURNING id`,
         [
           randomUUID(), listingId, req.user.id, checkInDate, checkOutDate, totalNights,
-          listing.price, cleaningFee, serviceFee, totalPrice, guestCount,
+          listing.price, cleaningFee, serviceFee, totalPrice, guestCount, roomsBooked,
           // Snapshot the terms the guest booked under; later listing
           // edits must not rewrite this booking's refund rules/times.
           listing.cancellation_policy || DEFAULT_CANCELLATION_POLICY,
@@ -172,7 +203,7 @@ export const createBooking = async (req, res) => {
       userId: created.listing_host_id,
       type: 'booking',
       title: `New booking for ${created.listing_title}`,
-      body: `${created.guest_name} booked ${stayDates} · ${created.guests_count} guest${created.guests_count === 1 ? '' : 's'}.`,
+      body: `${created.guest_name} booked ${stayDates} · ${created.guests_count} guest${created.guests_count === 1 ? '' : 's'}${created.rooms_booked > 1 ? ` · ${created.rooms_booked} rooms` : ''}.`,
       link: '/host-reservations',
     });
     await createNotificationSafe(pool, {
@@ -203,23 +234,30 @@ export const createBooking = async (req, res) => {
 export const getListingAvailability = async (req, res) => {
   try {
     const { rows: listingRows } = await pool.query(
-      'SELECT id FROM listings WHERE id = $1 AND deleted_at IS NULL', [req.params.id],
+      'SELECT id, total_rooms FROM listings WHERE id = $1 AND deleted_at IS NULL', [req.params.id],
     );
     if (!listingRows[0]) {
       return res.status(404).json({ success: false, message: 'Listing not found' });
     }
+    const totalRooms = Math.max(1, Math.round(Number(listingRows[0].total_rooms) || 1));
     const { rows } = await pool.query(
-      `SELECT check_in, check_out FROM bookings
+      `SELECT check_in, check_out, rooms_booked FROM bookings
        WHERE listing_id = $1 AND status = ANY($2) AND check_out > NOW()
        ORDER BY check_in`,
       [req.params.id, BLOCKING_BOOKING_STATUSES],
     );
+    const occupancy = rows.map((row) => ({
+      checkIn: kolkataDate(row.check_in),
+      checkOut: kolkataDate(row.check_out),
+      roomsBooked: Math.max(1, Math.round(Number(row.rooms_booked) || 1)),
+    }));
     res.json({
       success: true,
-      data: rows.map((row) => ({
-        checkIn: kolkataDate(row.check_in),
-        checkOut: kolkataDate(row.check_out),
-      })),
+      // data: only fully-booked nights (calendar greys these out).
+      data: fullyBookedRanges(occupancy, totalRooms),
+      // occupancy + totalRooms let the client show "X rooms left".
+      occupancy,
+      totalRooms,
     });
   } catch (error) {
     return sendBookingError(res, error, 'booking');
@@ -493,24 +531,29 @@ export const checkAvailability = async (req, res) => {
     const { listingId } = req.params;
     const { checkIn, checkOut } = req.query;
     const { rows: listingRows } = await pool.query(
-      'SELECT id FROM listings WHERE id = $1 AND deleted_at IS NULL', [listingId],
+      'SELECT id, total_rooms FROM listings WHERE id = $1 AND deleted_at IS NULL', [listingId],
     );
     if (!listingRows[0]) {
       return res.status(404).json({ success: false, message: 'Listing not found' });
     }
     if (!checkIn || !checkOut) {
       const { rows } = await pool.query(
-        `SELECT check_in, check_out
+        `SELECT check_in, check_out, rooms_booked
          FROM bookings WHERE listing_id = $1 AND status = ANY($2) AND check_out > NOW()
          ORDER BY check_in`,
         [listingId, BLOCKING_BOOKING_STATUSES]
       );
+      const occupancy = rows.map((row) => ({
+        checkIn: kolkataDate(row.check_in),
+        checkOut: kolkataDate(row.check_out),
+        roomsBooked: Math.max(1, Math.round(Number(row.rooms_booked) || 1)),
+      }));
+      const totalRooms = Math.max(1, Math.round(Number(listingRows[0].total_rooms) || 1));
       return res.json({
         success: true,
-        data: rows.map((row) => ({
-          checkIn: kolkataDate(row.check_in),
-          checkOut: kolkataDate(row.check_out),
-        })),
+        data: fullyBookedRanges(occupancy, totalRooms),
+        occupancy,
+        totalRooms,
       });
     }
     const checkInDate = new Date(checkIn);
@@ -519,11 +562,23 @@ export const checkAvailability = async (req, res) => {
       return res.status(400).json({ success: false, message: 'A valid check-in and check-out date range is required' });
     }
     const { rows } = await pool.query(
-      `SELECT 1 FROM bookings WHERE listing_id = $1 AND status = ANY($4)
-       AND check_in < $3 AND check_out > $2 LIMIT 1`,
+      `SELECT check_in, check_out, rooms_booked FROM bookings
+       WHERE listing_id = $1 AND status = ANY($4)
+         AND check_in < $3 AND check_out > $2`,
       [listingId, checkInDate, checkOutDate, BLOCKING_BOOKING_STATUSES]
     );
-    res.json({ success: true, isAvailable: !rows[0] });
+    const totalRooms = Math.max(1, Math.round(Number(listingRows[0].total_rooms) || 1));
+    const remaining = remainingRooms(
+      rows.map((row) => ({
+        checkIn: kolkataDate(row.check_in),
+        checkOut: kolkataDate(row.check_out),
+        roomsBooked: row.rooms_booked,
+      })),
+      totalRooms,
+      kolkataDate(checkInDate),
+      kolkataDate(checkOutDate),
+    );
+    res.json({ success: true, isAvailable: remaining > 0, remainingRooms: remaining, totalRooms });
   } catch (error) {
     return sendBookingError(res, error, 'booking');
   }

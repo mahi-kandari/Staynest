@@ -20,6 +20,9 @@ test('booking totals only count real fees and valid dates', () => {
   assert.equal(bookingTotals({ price: 9600 }).hasDates, false);
   assert.equal(bookingTotals({ price: 9600, checkIn: '2026-12-30', checkOut: '2026-12-25' }).nights, 0);
   const withFees = bookingTotals({ price: 1000, cleaningFee: 200, serviceFee: 300, checkIn: '2026-12-25', checkOut: '2026-12-27' });
+  const twoRooms = bookingTotals({ price: 1000, cleaningFee: 200, serviceFee: 300, checkIn: '2026-12-25', checkOut: '2026-12-27', rooms: 2 });
+  assert.equal(twoRooms.subtotal, 4000);
+  assert.equal(twoRooms.total, 4500);
   assert.equal(withFees.total, 2500);
 });
 

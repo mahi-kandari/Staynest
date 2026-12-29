@@ -2,7 +2,7 @@
 // layout, hosting duration, house-rules derivation and map lookup.
 // Kept framework-free so they are unit-testable.
 
-export const bookingTotals = ({ price, cleaningFee = 0, serviceFee = 0, checkIn, checkOut } = {}) => {
+export const bookingTotals = ({ price, cleaningFee = 0, serviceFee = 0, checkIn, checkOut, rooms = 1 } = {}) => {
   const nightly = Number(price) || 0;
   const start = checkIn ? new Date(`${checkIn}T00:00:00`) : null;
   const end = checkOut ? new Date(`${checkOut}T00:00:00`) : null;
@@ -14,7 +14,8 @@ export const bookingTotals = ({ price, cleaningFee = 0, serviceFee = 0, checkIn,
   }
   const cleaning = Math.max(0, Number(cleaningFee) || 0);
   const service = Math.max(0, Number(serviceFee) || 0);
-  const subtotal = nightly * nights;
+  const roomCount = Math.max(1, Math.round(Number(rooms) || 1));
+  const subtotal = nightly * nights * roomCount;
   return {
     nights,
     subtotal,
@@ -156,6 +157,7 @@ export const normaliseListing = (raw) => {
     checkOutTime: normaliseTime(raw.checkOutTime, '11:00'),
     guests: Math.max(1, Math.round(asNumber(raw.guests, 1)) || 1),
     bedrooms: asNumber(raw.bedrooms),
+    totalRooms: Math.max(1, Math.round(asNumber(raw.totalRooms, 1)) || 1),
     beds: asNumber(raw.beds),
     bathrooms: asNumber(raw.bathrooms),
     amenities: toStringArray(raw.amenities, { commaSplit: true }),

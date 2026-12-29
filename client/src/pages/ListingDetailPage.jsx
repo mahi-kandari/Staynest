@@ -187,6 +187,8 @@ const ListingDetailPage = () => {
   const [bookingError, setBookingError] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [bookedRanges, setBookedRanges] = useState([]);
+  const [occupancy, setOccupancy] = useState([]);
+  const [roomsCount, setRoomsCount] = useState(1);
   const [isSaved, setIsSaved] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [shareNote, setShareNote] = useState('');
@@ -261,7 +263,10 @@ const ListingDetailPage = () => {
   const fetchAvailability = useCallback(async () => {
     try {
       const { data } = await api.get(`/listings/${id}/availability`);
-      if (data?.success) setBookedRanges(normaliseBookedRanges(data.data));
+      if (data?.success) {
+        setBookedRanges(normaliseBookedRanges(data.data));
+        setOccupancy(Array.isArray(data.occupancy) ? data.occupancy : []);
+      }
     } catch { /* calendar still works; server lock is the guard */ }
   }, [id]);
 
@@ -270,6 +275,12 @@ const ListingDetailPage = () => {
   const toggleSaved = async () => {
     // Saving is independent of the picked dates — a booked range in
     // the booking box must never block the heart.
+    if (roomsLeft !== null && roomsCount > roomsLeft) {
+      setBookingError(roomsLeft === 0
+        ? 'No rooms left for these dates.'
+        : `Only ${roomsLeft} room${roomsLeft === 1 ? '' : 's'} left for these dates`);
+      return;
+    }
     if (!user) { openAuthModal('login'); return; }
     setSaveError('');
     try {
@@ -334,13 +345,14 @@ const ListingDetailPage = () => {
     try {
       const quote = bookingTotals({
         price: listing.price, cleaningFee: listing.cleaningFee,
-        serviceFee: listing.serviceFee, checkIn, checkOut,
+        serviceFee: listing.serviceFee, checkIn, checkOut, rooms: roomsCount,
       });
       const { data } = await api.post('/bookings', {
         listingId: listing._id,
         checkIn: `${checkIn}T${checkInTime}:00`,
         checkOut: `${checkOut}T${checkOutTime}:00`,
         guestsCount: Number(guestsCount),
+        rooms: roomsCount,
         // The total the guest saw; the server rejects the booking if
         // its own quote no longer matches instead of charging more.
         expectedTotal: quote.total,
@@ -405,10 +417,24 @@ const ListingDetailPage = () => {
 
   const images = useMemo(() => [...new Set((Array.isArray(listing?.images) ? listing.images : []).filter((image) => typeof image === 'string' && image))], [listing]);
   const layout = galleryLayout(images.length);
+  const totalRooms = Math.max(1, listing?.totalRooms || 1);
   const totals = listing ? bookingTotals({
     price: listing.price, cleaningFee: listing.cleaningFee,
-    serviceFee: listing.serviceFee, checkIn, checkOut,
+    serviceFee: listing.serviceFee, checkIn, checkOut, rooms: roomsCount,
   }) : null;
+  // Rooms left on the tightest night of the chosen range.
+  const roomsLeft = (() => {
+    if (!checkIn || !checkOut || totalRooms <= 1) return null;
+    let maxOccupied = 0;
+    for (let night = new Date(`${checkIn}T00:00:00`); night < new Date(`${checkOut}T00:00:00`); night.setDate(night.getDate() + 1)) {
+      const iso = night.toISOString().slice(0, 10);
+      const occupied = occupancy
+        .filter((range) => iso >= range.checkIn && iso < range.checkOut)
+        .reduce((sum, range) => sum + (range.roomsBooked || 1), 0);
+      maxOccupied = Math.max(maxOccupied, occupied);
+    }
+    return Math.max(0, totalRooms - maxOccupied);
+  })();
 
   const stepGallery = useCallback((delta) => {
     setGalleryIndex((current) => (current + delta + images.length) % images.length);
@@ -841,11 +867,31 @@ const ListingDetailPage = () => {
                       className="w-full cursor-pointer bg-transparent text-sm text-slate-900 outline-none"
                       aria-label="Guests"
                     >
-                      {Array.from({ length: listing.guests || 4 }, (_, i) => (
+                      {Array.from({ length: (listing.guests || 4) * roomsCount }, (_, i) => (
                         <option key={i + 1} value={i + 1}>{i + 1} guest{i > 0 ? 's' : ''}</option>
                       ))}
                     </select>
                   </label>
+                  {totalRooms > 1 && (
+                    <label className="block border-t border-slate-400 p-3">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-800">Rooms</span>
+                      <select
+                        value={roomsCount}
+                        onChange={(e) => setRoomsCount(Number(e.target.value))}
+                        className="w-full cursor-pointer bg-transparent text-sm text-slate-900 outline-none"
+                        aria-label="Rooms"
+                      >
+                        {Array.from({ length: totalRooms }, (_, i) => (
+                          <option key={i + 1} value={i + 1}>{i + 1} room{i > 0 ? 's' : ''}</option>
+                        ))}
+                      </select>
+                      {roomsLeft !== null && (
+                        <span className={`mt-1 block text-xs ${roomsLeft === 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                          {roomsLeft === 0 ? 'No rooms left for these dates' : `${roomsLeft} of ${totalRooms} rooms left for these dates`}
+                        </span>
+                      )}
+                    </label>
+                  )}
                 </div>
 
                 {calendarTarget && (
@@ -895,7 +941,7 @@ const ListingDetailPage = () => {
 
                 <button
                   type="submit"
-                  disabled={bookingLoading}
+                  disabled={bookingLoading || (roomsLeft !== null && roomsCount > roomsLeft)}
                   className="mt-4 w-full rounded-2xl bg-rose-500 py-3.5 text-base font-semibold text-white transition hover:bg-rose-600 disabled:opacity-50"
                 >
                   {bookingLoading ? 'Reserving…' : user ? 'Reserve' : 'Log in to reserve'}
@@ -905,7 +951,7 @@ const ListingDetailPage = () => {
                 {totals.hasDates && (
                   <div className="mt-5 space-y-2.5 text-sm text-slate-700">
                     <div className="flex justify-between">
-                      <span>{totals.nights} night{totals.nights === 1 ? '' : 's'} × {formatINR(listing.price)}</span>
+                      <span>{totals.nights} night{totals.nights === 1 ? '' : 's'} × {formatINR(listing.price)}{roomsCount > 1 ? ` × ${roomsCount} rooms` : ''}</span>
                       <span>{formatINR(totals.subtotal)}</span>
                     </div>
                     {totals.cleaningFee > 0 && (

@@ -463,6 +463,7 @@ const CreateListingPage = () => {
             <Stepper label="Bedrooms" value={Number(formData.bedrooms)} min={0} onChange={(v) => setField('bedrooms', v)} />
             <Stepper label="Beds" value={Number(formData.beds)} min={1} onChange={(v) => setField('beds', v)} />
             <Stepper label="Bathrooms" value={Number(formData.bathrooms)} min={1} onChange={(v) => setField('bathrooms', v)} />
+            <Stepper label="Identical rooms available" hint="Hotels: rooms guests can book at once. Entire place: leave at 1" value={Number(formData.totalRooms) || 1} min={1} onChange={(v) => setField('totalRooms', v)} />
           </div>
           <div className="mt-6 grid grid-cols-2 gap-4">
             <div>

@@ -121,6 +121,7 @@ export const initializeDatabase = async () => {
       check_in_time TEXT NOT NULL DEFAULT '14:00',
       check_out_time TEXT NOT NULL DEFAULT '11:00',
       guests INTEGER NOT NULL DEFAULT 2 CHECK (guests > 0),
+      total_rooms INTEGER NOT NULL DEFAULT 1 CHECK (total_rooms >= 1),
       bedrooms INTEGER NOT NULL DEFAULT 1,
       beds INTEGER NOT NULL DEFAULT 1,
       bathrooms NUMERIC(4, 1) NOT NULL DEFAULT 1,
@@ -150,6 +151,7 @@ export const initializeDatabase = async () => {
       service_fee NUMERIC(12, 2) NOT NULL DEFAULT 300,
       total_price NUMERIC(12, 2) NOT NULL,
       guests_count INTEGER NOT NULL DEFAULT 1,
+      rooms_booked INTEGER NOT NULL DEFAULT 1 CHECK (rooms_booked >= 1),
       status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'checked_in', 'cancelled', 'completed')),
       payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('paid', 'pending', 'refunded')),
       cancellation_policy TEXT,
@@ -203,6 +205,11 @@ export const initializeDatabase = async () => {
     -- API, so bookings/reviews/messages history survives removal.
     ALTER TABLE listings
       ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    -- Hotel inventory: identical rooms per listing (1 = entire place).
+    ALTER TABLE listings
+      ADD COLUMN IF NOT EXISTS total_rooms INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE bookings
+      ADD COLUMN IF NOT EXISTS rooms_booked INTEGER NOT NULL DEFAULT 1;
     CREATE INDEX IF NOT EXISTS listings_active_created_idx
       ON listings(created_at DESC) WHERE deleted_at IS NULL;
     -- Booking-time snapshots (policy + stay times the guest booked
@@ -391,33 +398,14 @@ export const initializeDatabase = async () => {
     );
   }
 
-  // DB-level booking lock: no two live bookings for one listing may
-  // overlap, enforced by Postgres itself. Best-effort — needs the
-  // btree_gist extension and fails if legacy overlapping duplicates
-  // already exist; the transactional row lock in createBooking is the
-  // primary guard either way.
+  // Hotel inventory supersedes the old DB-level no-overlap exclusion
+  // constraint: overlapping bookings are fine while rooms remain.
+  // The transactional listing row lock in createBooking serialises
+  // attempts, and its per-night occupancy check is the guard.
   try {
-    await pool.query(`
-      CREATE EXTENSION IF NOT EXISTS btree_gist;
-      DO $$
-      BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap'
-        ) THEN
-          ALTER TABLE bookings ADD CONSTRAINT bookings_no_overlap
-            EXCLUDE USING gist (
-              listing_id WITH =,
-              tstzrange(check_in, check_out, '[)') WITH &&
-            ) WHERE (status IN ('confirmed', 'checked_in', 'completed'));
-        END IF;
-      END $$;
-    `);
+    await pool.query('ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_no_overlap');
   } catch (error) {
-    console.warn(
-      'Booking overlap exclusion constraint not installed '
-      + '(app-level booking lock still active):',
-      error.message,
-    );
+    console.warn('Could not drop bookings_no_overlap constraint:', error.message);
   }
 
   // Data migration: rewrite the pre-rename brand word to Staynest in

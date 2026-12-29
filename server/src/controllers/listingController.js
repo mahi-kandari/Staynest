@@ -107,9 +107,24 @@ export const getListings = async (req, res) => {
         OR l.address ILIKE ${parameter} OR l.description ILIKE ${parameter})`);
     }
     if (checkIn && checkOut) {
+      // Hide only when some night in the range is fully booked
+      // (rooms occupied >= total_rooms); hotels with a free room stay.
+      const outParam = addValue(new Date(checkOut));
+      const inParam = addValue(new Date(checkIn));
       conditions.push(`NOT EXISTS (
-        SELECT 1 FROM bookings b WHERE b.listing_id = l.id AND b.status IN ('confirmed', 'checked_in', 'completed')
-        AND b.check_in < ${addValue(new Date(checkOut))} AND b.check_out > ${addValue(new Date(checkIn))}
+        SELECT 1
+        FROM generate_series(
+          date_trunc('day', ${inParam}::timestamptz),
+          date_trunc('day', ${outParam}::timestamptz) - INTERVAL '1 day',
+          INTERVAL '1 day'
+        ) AS night
+        WHERE (
+          SELECT COALESCE(SUM(b.rooms_booked), 0) FROM bookings b
+          WHERE b.listing_id = l.id
+            AND b.status IN ('confirmed', 'checked_in', 'completed')
+            AND b.check_in < night + INTERVAL '1 day'
+            AND b.check_out > night
+        ) >= l.total_rooms
       )`);
     }
 
@@ -152,7 +167,7 @@ export const createListing = async (req, res) => {
   try {
     const {
       title, description, category, propertyType, address, city, state, country, price,
-      guests, bedrooms, beds, bathrooms, checkInTime, checkOutTime, cancellationPolicy,
+      guests, bedrooms, beds, bathrooms, totalRooms, checkInTime, checkOutTime, cancellationPolicy,
       houseRules, latitude, longitude,
     } = req.body;
     const amenities = parseArray(req.body.amenities, 'Amenities') ?? ['Wifi', 'Kitchen', 'Free parking'];
@@ -194,15 +209,16 @@ export const createListing = async (req, res) => {
             `INSERT INTO listings (
               id, title, description, category, property_type, address, city, state, country,
               price, cleaning_fee, service_fee, check_in_time, check_out_time, guests,
-              bedrooms, beds, bathrooms, amenities, images, host_id, cancellation_policy,
+              bedrooms, beds, bathrooms, total_rooms, amenities, images, host_id, cancellation_policy,
               house_rules, latitude, longitude
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,200,300,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
             RETURNING *`,
             [
               listingId, sanitiseBrandText(title.trim()), sanitiseBrandText(description), category || 'Trending', propertyType || 'Entire place',
               sanitiseBrandText(address || ''), city.trim(), state || '', country.trim(), Number(price),
               checkInTime || '14:00', checkOutTime || '11:00', Number(guests) || 1,
               Number(bedrooms) || 1, Number(beds) || 1, Number(bathrooms) || 1,
+              Math.min(100, Math.max(1, Math.round(Number(totalRooms) || 1))),
               JSON.stringify(amenities), JSON.stringify(images), req.user.id,
               resolveCancellationPolicy(cancellationPolicy),
               cleanHouseRules(houseRules),
@@ -295,6 +311,7 @@ export const updateListing = async (req, res) => {
       bedrooms: ['bedrooms', Number],
       beds: ['beds', Number],
       bathrooms: ['bathrooms', Number],
+      totalRooms: ['total_rooms', (value) => Math.min(100, Math.max(1, Math.round(Number(value) || 1)))],
       checkInTime: ['check_in_time', (value) => value],
       checkOutTime: ['check_out_time', (value) => value],
       cleaningFee: ['cleaning_fee', Number],

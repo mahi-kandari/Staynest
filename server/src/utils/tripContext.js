@@ -38,9 +38,23 @@ export const buildContextQuery = ({ place, guests, checkIn, checkOut }) => {
   }
   if (guests) conditions.push(`l.guests >= ${addValue(guests)}`);
   if (checkIn && checkOut) {
+    // Fully-booked nights only: hotels with a free room stay visible.
+    const outParam = addValue(new Date(checkOut));
+    const inParam = addValue(new Date(checkIn));
     conditions.push(`NOT EXISTS (
-      SELECT 1 FROM bookings b WHERE b.listing_id = l.id AND b.status IN ('confirmed', 'checked_in', 'completed')
-      AND b.check_in < ${addValue(new Date(checkOut))} AND b.check_out > ${addValue(new Date(checkIn))}
+      SELECT 1
+      FROM generate_series(
+        date_trunc('day', ${inParam}::timestamptz),
+        date_trunc('day', ${outParam}::timestamptz) - INTERVAL '1 day',
+        INTERVAL '1 day'
+      ) AS night
+      WHERE (
+        SELECT COALESCE(SUM(b.rooms_booked), 0) FROM bookings b
+        WHERE b.listing_id = l.id
+          AND b.status IN ('confirmed', 'checked_in', 'completed')
+          AND b.check_in < night + INTERVAL '1 day'
+          AND b.check_out > night
+      ) >= l.total_rooms
     )`);
   }
   return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', values };

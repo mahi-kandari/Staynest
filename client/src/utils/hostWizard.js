@@ -93,6 +93,7 @@ export const emptyHostDraft = () => ({
     price: '',
     guests: 4,
     bedrooms: 1,
+    totalRooms: 1,
     beds: 1,
     bathrooms: 1,
     checkInTime: '14:00',

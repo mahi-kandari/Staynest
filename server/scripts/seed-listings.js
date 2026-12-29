@@ -713,6 +713,8 @@ const run = async () => {
       listing.guests,
       listing.bedrooms,
       listing.beds,
+      // Hotels sell several identical rooms at once; entire places 1.
+      listing.propertyType === 'Hotel room' ? 6 : 1,
       listing.bathrooms,
       JSON.stringify(listing.amenities),
       JSON.stringify(images),
@@ -737,10 +739,10 @@ const run = async () => {
            address = $6, city = $7, state = $8, country = $9, price = $10,
            cleaning_fee = $11, service_fee = $12, check_in_time = $13,
            check_out_time = $14, guests = $15, bedrooms = $16, beds = $17,
-           bathrooms = $18, amenities = $19::jsonb, images = $20::jsonb,
-           host_id = $21, rating = $22, review_count = $23,
-           cancellation_policy = $24, house_rules = $25,
-           latitude = $26, longitude = $27, updated_at = NOW()
+           total_rooms = $18, bathrooms = $19, amenities = $20::jsonb, images = $21::jsonb,
+           host_id = $22, rating = $23, review_count = $24,
+           cancellation_policy = $25, house_rules = $26,
+           latitude = $27, longitude = $28, updated_at = NOW()
          WHERE id = $1`,
         [existing[0].id, ...values]
       );
@@ -751,10 +753,10 @@ const run = async () => {
         `INSERT INTO listings (
            id, title, description, category, property_type, address, city,
            state, country, price, cleaning_fee, service_fee, check_in_time,
-           check_out_time, guests, bedrooms, beds, bathrooms, amenities,
+           check_out_time, guests, bedrooms, beds, total_rooms, bathrooms, amenities,
            images, host_id, rating, review_count, cancellation_policy,
            house_rules, latitude, longitude
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb,$21,$22,$23,$24,$25,$26,$27)`,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22,$23,$24,$25,$26,$27,$28)`,
         [randomUUID(), ...values]
       );
       inserted += 1;
