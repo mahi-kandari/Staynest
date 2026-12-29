@@ -63,7 +63,7 @@ const PromoCards = ({ onBrowseAll, onApplyQuery, onRouteDestination }) => {
               alt=""
               aria-hidden="true"
               loading="lazy"
-              className="h-12 w-12 shrink-0 bg-white object-contain sm:h-20 sm:w-20 lg:h-24 lg:w-24"
+              className="h-16 w-16 shrink-0 bg-white object-contain sm:h-20 sm:w-20 lg:h-24 lg:w-24"
             />
             <div className="min-w-0">
               <h3 className="text-[15px] font-semibold leading-snug tracking-tight text-slate-900 sm:text-lg">
@@ -74,7 +74,7 @@ const PromoCards = ({ onBrowseAll, onApplyQuery, onRouteDestination }) => {
                 onClick={card.onClick}
                 aria-expanded={card.expanded}
                 aria-controls={card.id === 'routes' ? 'ways-to-reach-planner' : undefined}
-                className="mt-2 min-h-10 rounded-full bg-slate-100 px-3.5 py-2 text-[13px] font-semibold text-slate-800 transition hover:bg-rose-50 hover:text-rose-600 sm:mt-3 sm:min-h-11 sm:px-4 sm:py-2.5 sm:text-sm"
+                className="mt-2 min-h-9 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-rose-50 hover:text-rose-600 sm:mt-3 sm:min-h-11 sm:px-4 sm:py-2.5 sm:text-sm"
               >
                 {card.button}
               </button>
