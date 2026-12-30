@@ -19,9 +19,18 @@ const dateLabel = (value) => (value
   ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
   : '—');
 
-const btn = 'rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900 disabled:opacity-50';
-const btnDanger = 'rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50';
-const badge = 'inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-700';
+const btn = 'whitespace-nowrap rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900 disabled:opacity-50';
+const btnDanger = 'whitespace-nowrap rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50';
+const badge = 'inline-flex whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-700';
+const badgeRose = 'inline-flex whitespace-nowrap rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700';
+const badgeAmber = 'inline-flex whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800';
+const badgeGreen = 'inline-flex whitespace-nowrap rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-green-800';
+
+function statusBadge(status) {
+  if (status === 'cancelled') return badgeRose;
+  if (status === 'confirmed' || status === 'completed' || status === 'checked_in') return badgeGreen;
+  return badge;
+}
 
 function StatCard({ label, value, sub }) {
   return (
@@ -33,18 +42,72 @@ function StatCard({ label, value, sub }) {
   );
 }
 
-function Row({ title, sub, meta, children }) {
+// Dense data table in the spirit of a database console: column headers,
+// row numbers, hairline grid lines, zebra rows, horizontal scroll on
+// small screens so columns never crush.
+function DataTable({ columns, rows, minWidth = '720px', emptyText = 'Nothing here.' }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3.5 last:border-0 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
-        {sub && <p className="truncate text-xs text-slate-500">{sub}</p>}
-        {meta && <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">{meta}</p>}
-      </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left" style={{ minWidth }}>
+        <thead>
+          <tr className="bg-slate-50">
+            <th scope="col" className="w-10 border-b border-r border-slate-200 px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              #
+            </th>
+            {columns.map((col) => (
+              <th
+                key={col.label}
+                scope="col"
+                className={`border-b border-r border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 last:border-r-0 ${col.align === 'right' ? 'text-right' : ''} ${col.align === 'center' ? 'text-center' : ''}`}
+              >
+                {col.label}
+                {col.type && <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-400">{col.type}</span>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={columns.length + 1} className="px-4 py-8 text-center text-sm text-slate-500">
+                {emptyText}
+              </td>
+            </tr>
+          )}
+          {rows.map((row, i) => (
+            <tr key={row.key} className="even:bg-slate-50/60 hover:bg-rose-50/40">
+              <td className="border-b border-r border-slate-200 bg-slate-50/60 px-2 py-2 text-center align-middle text-xs tabular-nums text-slate-400">
+                {i + 1}
+              </td>
+              {row.cells.map((cell, j) => (
+                <td
+                  key={columns[j].label}
+                  className={`border-b border-r border-slate-200 px-3 py-2 align-middle text-[13px] text-slate-700 last:border-r-0 ${columns[j].align === 'right' ? 'text-right' : ''} ${columns[j].align === 'center' ? 'text-center' : ''}`}
+                >
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
+
+const trunc = (value, className = 'max-w-[180px]') => (
+  <span className={`block truncate ${className}`} title={value || undefined}>{value || '—'}</span>
+);
+const monoId = (value) => (
+  <span className="block max-w-[110px] truncate font-mono text-[11px] text-slate-400" title={value || undefined}>
+    {value || '—'}
+  </span>
+);
+const strong = (value, className = 'max-w-[220px]') => (
+  <span className={`block truncate font-semibold text-slate-900 ${className}`} title={value || undefined}>
+    {value || '—'}
+  </span>
+);
 
 export default function AdminPage() {
   const { user } = useAuth();
@@ -78,6 +141,8 @@ export default function AdminPage() {
     return () => clearTimeout(timer);
   }, [load, tab]);
 
+  const rows = Array.isArray(data) ? data : [];
+
   const act = async (id, confirmText, request, successText) => {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusyId(id);
@@ -94,7 +159,7 @@ export default function AdminPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+    <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Admin panel</h1>
       <p className="mt-1 text-sm text-slate-500">
         Founder control for Staynest — users, listings, bookings and reviews.
@@ -148,182 +213,318 @@ export default function AdminPage() {
             <StatCard label="Reviews" value={data.reviews} />
             <StatCard label="Suspended users" value={data.suspendedUsers} />
           </div>
-          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+          <div className="mt-5 grid gap-4">
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Recent bookings</h2>
-              {data.recentBookings.length === 0 && <p className="px-4 py-6 text-sm text-slate-500">No bookings yet.</p>}
-              {data.recentBookings.map((b) => (
-                <Row
-                  key={b._id}
-                  title={b.listingTitle}
-                  sub={`${b.guestName} · ${dateLabel(b.checkIn)} → ${dateLabel(b.checkOut)}`}
-                  meta={<><span className={badge}>{b.status}</span><span>{inr(b.totalPrice)}</span></>}
-                />
-              ))}
+              <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">
+                Recent bookings
+                <span className="ml-2 text-xs font-medium text-slate-400">{data.recentBookings.length} rows</span>
+              </h2>
+              <DataTable
+                minWidth="560px"
+                emptyText="No bookings yet."
+                columns={[
+                  { label: 'Listing', type: 'text' },
+                  { label: 'Guest', type: 'text' },
+                  { label: 'Check-in', type: 'date' },
+                  { label: 'Check-out', type: 'date' },
+                  { label: 'Status', type: 'text' },
+                  { label: 'Total', type: 'inr', align: 'right' },
+                ]}
+                rows={data.recentBookings.map((b) => ({
+                  key: b._id,
+                  cells: [
+                    strong(b.listingTitle, 'max-w-[280px]'),
+                    trunc(b.guestName, 'max-w-[100px]'),
+                    <span className="whitespace-nowrap">{dateLabel(b.checkIn)}</span>,
+                    <span className="whitespace-nowrap">{dateLabel(b.checkOut)}</span>,
+                    <span className={statusBadge(b.status)}>{b.status}</span>,
+                    <span className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{inr(b.totalPrice)}</span>,
+                  ],
+                }))}
+              />
             </section>
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Recent users</h2>
-              {data.recentUsers.map((u) => (
-                <Row
-                  key={u._id}
-                  title={u.name}
-                  sub={u.email}
-                  meta={<><span className={badge}>{u.role}</span><span>Joined {dateLabel(u.createdAt)}</span></>}
-                />
-              ))}
+              <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">
+                Recent users
+                <span className="ml-2 text-xs font-medium text-slate-400">{data.recentUsers.length} rows</span>
+              </h2>
+              <DataTable
+                minWidth="560px"
+                emptyText="No users yet."
+                columns={[
+                  { label: 'Name', type: 'text' },
+                  { label: 'Email', type: 'text' },
+                  { label: 'Role', type: 'text' },
+                  { label: 'Joined', type: 'date' },
+                ]}
+                rows={data.recentUsers.map((u) => ({
+                  key: u._id,
+                  cells: [
+                    strong(u.name, 'max-w-[160px]'),
+                    trunc(u.email, 'max-w-[200px]'),
+                    <span className={badge}>{u.role}</span>,
+                    <span className="whitespace-nowrap">{dateLabel(u.createdAt)}</span>,
+                  ],
+                }))}
+              />
             </section>
           </div>
         </>
       ) : data ? (
         <section className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          {Array.isArray(data) && data.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">Nothing here.</p>
+          <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold capitalize text-slate-900">
+            {tab}
+            {Array.isArray(data) && (
+              <span className="ml-2 text-xs font-medium normal-case text-slate-400">{rows.length} rows</span>
+            )}
+          </h2>
+
+          {tab === 'users' && (
+            <DataTable
+              minWidth="980px"
+              columns={[
+                { label: 'Name', type: 'text' },
+                { label: 'Email', type: 'text' },
+                { label: 'ID', type: 'text' },
+                { label: 'Role', type: 'text' },
+                { label: 'Status', type: 'text' },
+                { label: 'Listings', type: 'int', align: 'center' },
+                { label: 'Bookings', type: 'int', align: 'center' },
+                { label: 'Joined', type: 'date' },
+                { label: 'Actions' },
+              ]}
+              rows={rows.map((u) => ({
+                key: u._id,
+                cells: [
+                  strong(u.name, 'max-w-[160px]'),
+                  trunc(u.email, 'max-w-[200px]'),
+                  monoId(u._id),
+                  <span className={badge}>{u.role}</span>,
+                  u.suspended
+                    ? <span className={badgeRose}>Suspended</span>
+                    : <span className={badgeGreen}>Active</span>,
+                  <span className="tabular-nums">{u.listingsCount}</span>,
+                  <span className="tabular-nums">{u.bookingsCount}</span>,
+                  <span className="whitespace-nowrap">{dateLabel(u.createdAt)}</span>,
+                  <span className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={u.role}
+                      disabled={busyId === u._id || u._id === user?._id}
+                      onChange={(e) => act(u._id, `Change ${u.name}'s role to ${e.target.value}?`,
+                        () => api.patch(`/admin/users/${u._id}`, { role: e.target.value }),
+                        `${u.name} is now ${e.target.value}.`)}
+                      className="rounded-full border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                      aria-label={`Role for ${u.name}`}
+                    >
+                      <option value="guest">Guest</option>
+                      <option value="host">Host</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    {u._id !== user?._id && (
+                      <button
+                        type="button"
+                        disabled={busyId === u._id}
+                        onClick={() => act(u._id,
+                          u.suspended ? `Restore ${u.name}'s account?` : `Suspend ${u.name}? They will be logged out and unable to sign in.`,
+                          () => api.patch(`/admin/users/${u._id}`, { suspended: !u.suspended }),
+                          u.suspended ? `${u.name} restored.` : `${u.name} suspended.`)}
+                        className={u.suspended ? btn : btnDanger}
+                      >
+                        {u.suspended ? 'Restore' : 'Suspend'}
+                      </button>
+                    )}
+                  </span>,
+                ],
+              }))}
+            />
           )}
 
-          {tab === 'users' && data.map((u) => (
-            <Row
-              key={u._id}
-              title={u.name}
-              sub={u.email}
-              meta={(
-                <>
-                  <span className={badge}>{u.role}</span>
-                  {u.suspended && <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Suspended</span>}
-                  <span>{u.listingsCount} listings · {u.bookingsCount} bookings · joined {dateLabel(u.createdAt)}</span>
-                </>
-              )}
-            >
-              <select
-                value={u.role}
-                disabled={busyId === u._id || u._id === user?._id}
-                onChange={(e) => act(u._id, `Change ${u.name}'s role to ${e.target.value}?`,
-                  () => api.patch(`/admin/users/${u._id}`, { role: e.target.value }),
-                  `${u.name} is now ${e.target.value}.`)}
-                className="rounded-full border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"
-                aria-label={`Role for ${u.name}`}
-              >
-                <option value="guest">Guest</option>
-                <option value="host">Host</option>
-                <option value="admin">Admin</option>
-              </select>
-              {u._id !== user?._id && (
-                <button
-                  type="button"
-                  disabled={busyId === u._id}
-                  onClick={() => act(u._id,
-                    u.suspended ? `Restore ${u.name}'s account?` : `Suspend ${u.name}? They will be logged out and unable to sign in.`,
-                    () => api.patch(`/admin/users/${u._id}`, { suspended: !u.suspended }),
-                    u.suspended ? `${u.name} restored.` : `${u.name} suspended.`)}
-                  className={u.suspended ? btn : btnDanger}
-                >
-                  {u.suspended ? 'Restore' : 'Suspend'}
-                </button>
-              )}
-            </Row>
-          ))}
-
-          {tab === 'listings' && data.map((l) => (
-            <Row
-              key={l._id}
-              title={l.title}
-              sub={`${l.city}${l.state ? `, ${l.state}` : ''} · host ${l.host.name} (${l.host.email})`}
-              meta={(
-                <>
-                  <span>{inr(l.price)}/night · {l.totalRooms} room{l.totalRooms === 1 ? '' : 's'} · {l.bookingsCount} bookings</span>
-                  {l.featured && <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Featured</span>}
-                  {l.removed && <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Removed</span>}
-                </>
-              )}
-            >
-              <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-                Rooms
-                <input
-                  type="number" min="1" max="100" defaultValue={l.totalRooms}
-                  disabled={busyId === l._id}
-                  onBlur={(e) => {
-                    const rooms = Number(e.target.value);
-                    if (rooms && rooms !== l.totalRooms) {
-                      act(l._id, null,
-                        () => api.patch(`/admin/listings/${l._id}`, { totalRooms: rooms }),
-                        `Rooms updated for ${l.title}.`);
-                    }
-                  }}
-                  className="w-16 rounded-full border border-slate-300 px-2 py-1.5 text-xs"
-                  aria-label={`Total rooms for ${l.title}`}
-                />
-              </label>
-              <button
-                type="button" disabled={busyId === l._id} className={btn}
-                onClick={() => act(l._id, null,
-                  () => api.patch(`/admin/listings/${l._id}`, { featured: !l.featured }),
-                  l.featured ? 'Removed from featured.' : 'Featured.')}
-              >
-                {l.featured ? 'Unfeature' : 'Feature'}
-              </button>
-              <button
-                type="button" disabled={busyId === l._id}
-                className={l.removed ? btn : btnDanger}
-                onClick={() => act(l._id,
-                  l.removed ? `Restore "${l.title}"?` : `Remove "${l.title}" from Staynest? Bookings history is kept.`,
-                  () => api.patch(`/admin/listings/${l._id}`, { removed: !l.removed }),
-                  l.removed ? 'Listing restored.' : 'Listing removed.')}
-              >
-                {l.removed ? 'Restore' : 'Remove'}
-              </button>
-            </Row>
-          ))}
-
-          {tab === 'bookings' && data.map((b) => (
-            <Row
-              key={b._id}
-              title={b.listing.title}
-              sub={`Guest ${b.guest.name} (${b.guest.email}) · Host ${b.host.name}`}
-              meta={(
-                <>
-                  <span className={badge}>{b.status}</span>
-                  <span>{dateLabel(b.checkIn)} → {dateLabel(b.checkOut)} · {b.roomsBooked} room{b.roomsBooked === 1 ? '' : 's'} · {b.guestsCount} guests · {inr(b.totalPrice)}</span>
-                </>
-              )}
-            >
-              {b.status !== 'cancelled' && (
-                <button
-                  type="button" disabled={busyId === b._id} className={btnDanger}
-                  onClick={() => act(b._id,
-                    `Cancel this booking for ${b.guest.name}? This frees the dates immediately.`,
-                    () => api.patch(`/admin/bookings/${b._id}`, { status: 'cancelled' }),
-                    'Booking cancelled.')}
-                >
-                  Cancel booking
-                </button>
-              )}
-            </Row>
-          ))}
-
-          {tab === 'reviews' && data.map((r) => (
-            <Row
-              key={r._id}
-              title={`${r.rating}★ — ${r.listing.title}`}
-              sub={`${r.guest.name} (${r.guest.email}) · ${dateLabel(r.createdAt)}`}
-              meta={<span className="line-clamp-2">{r.comment || '(no comment)'}</span>}
-            >
-              <button
-                type="button" disabled={busyId === r._id} className={btnDanger}
-                onClick={() => act(r._id, 'Delete this review permanently?',
-                  () => api.delete(`/admin/reviews/${r._id}`), 'Review deleted.')}
-              >
-                Delete
-              </button>
-            </Row>
-          ))}
-
-          {tab === 'activity' && data.map((a) => (
-            <Row
-              key={a._id}
-              title={a.action}
-              sub={`${a.targetType} ${a.targetId || ''} · by ${a.admin ? `${a.admin.name} (${a.admin.email})` : 'system'}`}
-              meta={<span>{dateLabel(a.createdAt)} · {JSON.stringify(a.details)}</span>}
+          {tab === 'listings' && (
+            <DataTable
+              minWidth="1060px"
+              columns={[
+                { label: 'Title', type: 'text' },
+                { label: 'City', type: 'text' },
+                { label: 'Host', type: 'text' },
+                { label: 'Price/night', type: 'inr', align: 'right' },
+                { label: 'Rooms', type: 'int', align: 'center' },
+                { label: 'Bookings', type: 'int', align: 'center' },
+                { label: 'Flags', type: 'text' },
+                { label: 'Actions' },
+              ]}
+              rows={rows.map((l) => ({
+                key: l._id,
+                cells: [
+                  strong(l.title, 'max-w-[240px]'),
+                  trunc(`${l.city}${l.state ? `, ${l.state}` : ''}`, 'max-w-[140px]'),
+                  <span className="block max-w-[200px]">
+                    <span className="block truncate" title={l.host.name}>{l.host.name}</span>
+                    <span className="block truncate text-xs text-slate-400" title={l.host.email}>{l.host.email}</span>
+                  </span>,
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{inr(l.price)}</span>,
+                  <span className="tabular-nums">{l.totalRooms}</span>,
+                  <span className="tabular-nums">{l.bookingsCount}</span>,
+                  <span className="flex flex-wrap gap-1">
+                    {l.featured && <span className={badgeAmber}>Featured</span>}
+                    {l.removed
+                      ? <span className={badgeRose}>Removed</span>
+                      : <span className={badgeGreen}>Live</span>}
+                  </span>,
+                  <span className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+                      Rooms
+                      <input
+                        type="number" min="1" max="100" defaultValue={l.totalRooms}
+                        disabled={busyId === l._id}
+                        onBlur={(e) => {
+                          const rooms = Number(e.target.value);
+                          if (rooms && rooms !== l.totalRooms) {
+                            act(l._id, null,
+                              () => api.patch(`/admin/listings/${l._id}`, { totalRooms: rooms }),
+                              `Rooms updated for ${l.title}.`);
+                          }
+                        }}
+                        className="w-16 rounded-full border border-slate-300 px-2 py-1.5 text-xs"
+                        aria-label={`Total rooms for ${l.title}`}
+                      />
+                    </label>
+                    <button
+                      type="button" disabled={busyId === l._id} className={btn}
+                      onClick={() => act(l._id, null,
+                        () => api.patch(`/admin/listings/${l._id}`, { featured: !l.featured }),
+                        l.featured ? 'Removed from featured.' : 'Featured.')}
+                    >
+                      {l.featured ? 'Unfeature' : 'Feature'}
+                    </button>
+                    <button
+                      type="button" disabled={busyId === l._id}
+                      className={l.removed ? btn : btnDanger}
+                      onClick={() => act(l._id,
+                        l.removed ? `Restore "${l.title}"?` : `Remove "${l.title}" from Staynest? Bookings history is kept.`,
+                        () => api.patch(`/admin/listings/${l._id}`, { removed: !l.removed }),
+                        l.removed ? 'Listing restored.' : 'Listing removed.')}
+                    >
+                      {l.removed ? 'Restore' : 'Remove'}
+                    </button>
+                  </span>,
+                ],
+              }))}
             />
-          ))}
+          )}
+
+          {tab === 'bookings' && (
+            <DataTable
+              minWidth="1080px"
+              columns={[
+                { label: 'Listing', type: 'text' },
+                { label: 'Guest', type: 'text' },
+                { label: 'Host', type: 'text' },
+                { label: 'Check-in', type: 'date' },
+                { label: 'Check-out', type: 'date' },
+                { label: 'Rooms', type: 'int', align: 'center' },
+                { label: 'Guests', type: 'int', align: 'center' },
+                { label: 'Total', type: 'inr', align: 'right' },
+                { label: 'Status', type: 'text' },
+                { label: 'Actions' },
+              ]}
+              rows={rows.map((b) => ({
+                key: b._id,
+                cells: [
+                  strong(b.listing.title, 'max-w-[220px]'),
+                  <span className="block max-w-[190px]">
+                    <span className="block truncate" title={b.guest.name}>{b.guest.name}</span>
+                    <span className="block truncate text-xs text-slate-400" title={b.guest.email}>{b.guest.email}</span>
+                  </span>,
+                  trunc(b.host.name, 'max-w-[130px]'),
+                  <span className="whitespace-nowrap">{dateLabel(b.checkIn)}</span>,
+                  <span className="whitespace-nowrap">{dateLabel(b.checkOut)}</span>,
+                  <span className="tabular-nums">{b.roomsBooked}</span>,
+                  <span className="tabular-nums">{b.guestsCount}</span>,
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{inr(b.totalPrice)}</span>,
+                  <span className={statusBadge(b.status)}>{b.status}</span>,
+                  b.status !== 'cancelled' ? (
+                    <button
+                      type="button" disabled={busyId === b._id} className={btnDanger}
+                      onClick={() => act(b._id,
+                        `Cancel this booking for ${b.guest.name}? This frees the dates immediately.`,
+                        () => api.patch(`/admin/bookings/${b._id}`, { status: 'cancelled' }),
+                        'Booking cancelled.')}
+                    >
+                      Cancel booking
+                    </button>
+                  ) : <span className="text-slate-300">—</span>,
+                ],
+              }))}
+            />
+          )}
+
+          {tab === 'reviews' && (
+            <DataTable
+              minWidth="920px"
+              columns={[
+                { label: 'Rating', type: 'int', align: 'center' },
+                { label: 'Listing', type: 'text' },
+                { label: 'Guest', type: 'text' },
+                { label: 'Comment', type: 'text' },
+                { label: 'Date', type: 'date' },
+                { label: 'Actions' },
+              ]}
+              rows={rows.map((r) => ({
+                key: r._id,
+                cells: [
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{r.rating}★</span>,
+                  strong(r.listing.title, 'max-w-[220px]'),
+                  <span className="block max-w-[190px]">
+                    <span className="block truncate" title={r.guest.name}>{r.guest.name}</span>
+                    <span className="block truncate text-xs text-slate-400" title={r.guest.email}>{r.guest.email}</span>
+                  </span>,
+                  <span className="block max-w-[320px] truncate" title={r.comment || undefined}>
+                    {r.comment || <span className="text-slate-400">(no comment)</span>}
+                  </span>,
+                  <span className="whitespace-nowrap">{dateLabel(r.createdAt)}</span>,
+                  <button
+                    type="button" disabled={busyId === r._id} className={btnDanger}
+                    onClick={() => act(r._id, 'Delete this review permanently?',
+                      () => api.delete(`/admin/reviews/${r._id}`), 'Review deleted.')}
+                  >
+                    Delete
+                  </button>,
+                ],
+              }))}
+            />
+          )}
+
+          {tab === 'activity' && (
+            <DataTable
+              minWidth="980px"
+              columns={[
+                { label: 'Action', type: 'text' },
+                { label: 'Target', type: 'text' },
+                { label: 'Target ID', type: 'text' },
+                { label: 'By', type: 'text' },
+                { label: 'Details', type: 'jsonb' },
+                { label: 'Date', type: 'date' },
+              ]}
+              rows={rows.map((a) => ({
+                key: a._id,
+                cells: [
+                  strong(a.action, 'max-w-[200px]'),
+                  <span className={badge}>{a.targetType}</span>,
+                  monoId(a.targetId),
+                  a.admin ? (
+                    <span className="block max-w-[200px]">
+                      <span className="block truncate" title={a.admin.name}>{a.admin.name}</span>
+                      <span className="block truncate text-xs text-slate-400" title={a.admin.email}>{a.admin.email}</span>
+                    </span>
+                  ) : <span className="text-slate-400">system</span>,
+                  <span className="block max-w-[280px] truncate font-mono text-[11px] text-slate-500" title={JSON.stringify(a.details)}>
+                    {JSON.stringify(a.details)}
+                  </span>,
+                  <span className="whitespace-nowrap">{dateLabel(a.createdAt)}</span>,
+                ],
+              }))}
+            />
+          )}
         </section>
       ) : null}
     </main>
