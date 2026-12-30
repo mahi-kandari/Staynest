@@ -19,8 +19,8 @@ const dateLabel = (value) => (value
   ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
   : '—');
 
-const btn = 'whitespace-nowrap rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900 disabled:opacity-50';
-const btnDanger = 'whitespace-nowrap rounded-full border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50';
+const btn = 'whitespace-nowrap rounded-md border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900 disabled:opacity-50';
+const btnDanger = 'whitespace-nowrap rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50';
 const badge = 'inline-flex whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-700';
 const badgeRose = 'inline-flex whitespace-nowrap rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700';
 const badgeAmber = 'inline-flex whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800';
@@ -48,7 +48,11 @@ function StatCard({ label, value, sub }) {
 function DataTable({ columns, rows, minWidth = '720px', emptyText = 'Nothing here.' }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left" style={{ minWidth }}>
+      <table className="w-full table-fixed border-collapse text-left" style={{ minWidth }}>
+        <colgroup>
+          <col style={{ width: '36px' }} />
+          {columns.map((col) => <col key={col.label} style={col.width ? { width: col.width } : undefined} />)}
+        </colgroup>
         <thead>
           <tr className="bg-slate-50">
             <th scope="col" className="w-10 border-b border-r border-slate-200 px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-400">
@@ -170,7 +174,7 @@ export default function AdminPage() {
           <button
             key={id}
             type="button"
-            onClick={() => { setTab(id); setSearch(''); setNotice(''); }}
+            onClick={() => { if (id !== tab) { setData(null); setLoading(true); } setTab(id); setSearch(''); setNotice(''); setError(''); }}
             className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition ${
               tab === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
             }`}
@@ -203,7 +207,7 @@ export default function AdminPage() {
         <div className="flex min-h-[30vh] items-center justify-center">
           <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-rose-500" />
         </div>
-      ) : data && tab === 'dashboard' ? (
+      ) : data && tab === 'dashboard' && !Array.isArray(data) ? (
         <>
           <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatCard label="Users" value={data.totalUsers} sub={`${data.guests} guests · ${data.hosts} hosts · ${data.admins} admins`} />
@@ -217,7 +221,7 @@ export default function AdminPage() {
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">
                 Recent bookings
-                <span className="ml-2 text-xs font-medium text-slate-400">{data.recentBookings.length} rows</span>
+                <span className="ml-2 text-xs font-medium text-slate-400">{(data.recentBookings || []).length} rows</span>
               </h2>
               <DataTable
                 minWidth="560px"
@@ -230,7 +234,7 @@ export default function AdminPage() {
                   { label: 'Status', type: 'text' },
                   { label: 'Total', type: 'inr', align: 'right' },
                 ]}
-                rows={data.recentBookings.map((b) => ({
+                rows={(data.recentBookings || []).map((b) => ({
                   key: b._id,
                   cells: [
                     strong(b.listingTitle, 'max-w-[280px]'),
@@ -246,7 +250,7 @@ export default function AdminPage() {
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">
                 Recent users
-                <span className="ml-2 text-xs font-medium text-slate-400">{data.recentUsers.length} rows</span>
+                <span className="ml-2 text-xs font-medium text-slate-400">{(data.recentUsers || []).length} rows</span>
               </h2>
               <DataTable
                 minWidth="560px"
@@ -257,7 +261,7 @@ export default function AdminPage() {
                   { label: 'Role', type: 'text' },
                   { label: 'Joined', type: 'date' },
                 ]}
-                rows={data.recentUsers.map((u) => ({
+                rows={(data.recentUsers || []).map((u) => ({
                   key: u._id,
                   cells: [
                     strong(u.name, 'max-w-[160px]'),
@@ -281,7 +285,7 @@ export default function AdminPage() {
 
           {tab === 'users' && (
             <DataTable
-              minWidth="980px"
+              minWidth="1100px"
               columns={[
                 { label: 'Name', type: 'text' },
                 { label: 'Email', type: 'text' },
@@ -306,14 +310,14 @@ export default function AdminPage() {
                   <span className="tabular-nums">{u.listingsCount}</span>,
                   <span className="tabular-nums">{u.bookingsCount}</span>,
                   <span className="whitespace-nowrap">{dateLabel(u.createdAt)}</span>,
-                  <span className="flex flex-wrap items-center gap-2">
+                  <span className="flex flex-nowrap items-center gap-1.5">
                     <select
                       value={u.role}
                       disabled={busyId === u._id || u._id === user?._id}
                       onChange={(e) => act(u._id, `Change ${u.name}'s role to ${e.target.value}?`,
                         () => api.patch(`/admin/users/${u._id}`, { role: e.target.value }),
                         `${u.name} is now ${e.target.value}.`)}
-                      className="rounded-full border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                      className="rounded-md border border-slate-300 px-1.5 py-1 text-xs font-semibold text-slate-700 disabled:opacity-50"
                       aria-label={`Role for ${u.name}`}
                     >
                       <option value="guest">Guest</option>
@@ -343,19 +347,19 @@ export default function AdminPage() {
             <DataTable
               minWidth="1060px"
               columns={[
-                { label: 'Title', type: 'text' },
+                { label: 'Title', type: 'text', width: '17%' },
                 { label: 'City', type: 'text' },
-                { label: 'Host', type: 'text' },
+                { label: 'Host', type: 'text', width: '15%' },
                 { label: 'Price/night', type: 'inr', align: 'right' },
                 { label: 'Rooms', type: 'int', align: 'center' },
                 { label: 'Bookings', type: 'int', align: 'center' },
                 { label: 'Flags', type: 'text' },
-                { label: 'Actions' },
+                { label: 'Actions', width: '25%' },
               ]}
               rows={rows.map((l) => ({
                 key: l._id,
                 cells: [
-                  strong(l.title, 'max-w-[240px]'),
+                  strong(l.title, 'max-w-[200px]'),
                   trunc(`${l.city}${l.state ? `, ${l.state}` : ''}`, 'max-w-[140px]'),
                   <span className="block max-w-[200px]">
                     <span className="block truncate" title={l.host.name}>{l.host.name}</span>
@@ -370,7 +374,7 @@ export default function AdminPage() {
                       ? <span className={badgeRose}>Removed</span>
                       : <span className={badgeGreen}>Live</span>}
                   </span>,
-                  <span className="flex flex-wrap items-center gap-2">
+                  <span className="flex flex-nowrap items-center gap-1.5">
                     <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
                       Rooms
                       <input
@@ -384,7 +388,7 @@ export default function AdminPage() {
                               `Rooms updated for ${l.title}.`);
                           }
                         }}
-                        className="w-16 rounded-full border border-slate-300 px-2 py-1.5 text-xs"
+                        className="w-12 rounded-md border border-slate-300 px-1.5 py-1 text-xs"
                         aria-label={`Total rooms for ${l.title}`}
                       />
                     </label>
@@ -418,7 +422,7 @@ export default function AdminPage() {
               columns={[
                 { label: 'Listing', type: 'text' },
                 { label: 'Guest', type: 'text' },
-                { label: 'Host', type: 'text' },
+                { label: 'Host', type: 'text', width: '15%' },
                 { label: 'Check-in', type: 'date' },
                 { label: 'Check-out', type: 'date' },
                 { label: 'Rooms', type: 'int', align: 'center' },
@@ -496,7 +500,7 @@ export default function AdminPage() {
 
           {tab === 'activity' && (
             <DataTable
-              minWidth="980px"
+              minWidth="1100px"
               columns={[
                 { label: 'Action', type: 'text' },
                 { label: 'Target', type: 'text' },
