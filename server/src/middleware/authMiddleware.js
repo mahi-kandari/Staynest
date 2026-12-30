@@ -14,11 +14,17 @@ export const protect = async (req, res, next) => {
   try {
     const { id } = jwt.verify(authorization.slice(7), jwtSecret);
     const { rows } = await pool.query(
-      'SELECT id, name, email, role, avatar, phone, bio, location, languages, work, host_verified, created_at FROM users WHERE id = $1',
+      'SELECT id, name, email, role, avatar, phone, bio, location, languages, work, host_verified, suspended_at, created_at FROM users WHERE id = $1',
       [id]
     );
     if (!rows[0]) {
       return res.status(401).json({ success: false, message: 'User not found for this token' });
+    }
+    if (rows[0].suspended_at) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been suspended. Please contact Staynest support.',
+      });
     }
     req.user = { ...rows[0], _id: rows[0].id };
     next();
@@ -38,7 +44,7 @@ export const optionalProtect = async (req, res, next) => {
   if (!authorization?.startsWith('Bearer ')) return next();
   try {
     const { id } = jwt.verify(authorization.slice(7), jwtSecret);
-    const { rows } = await pool.query('SELECT id, role FROM users WHERE id = $1', [id]);
+    const { rows } = await pool.query('SELECT id, role FROM users WHERE id = $1 AND suspended_at IS NULL', [id]);
     if (rows[0]) req.user = { ...rows[0], _id: rows[0].id };
   } catch {
     // Anonymous view.

@@ -17,6 +17,7 @@ import EditProfilePage from './pages/EditProfilePage';
 import { useAuth } from './context/AuthContext';
 import EditListingPage from './pages/EditListingPage';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import AdminPage from './pages/AdminPage';
 
 // /profile is a shortcut to your own public profile page.
 function MyProfileRedirect() {
@@ -122,6 +123,8 @@ function App() {
           <Route path="/profile" element={<ProtectedRoute><MyProfileRedirect /></ProtectedRoute>} />
           <Route path="/profile/edit" element={<ProtectedRoute><EditProfilePage /></ProtectedRoute>} />
           <Route path="/listings/:id/edit" element={<ProtectedRoute roles={['host', 'admin']}><EditListingPage /></ProtectedRoute>} />
+          {/* Founder/team control panel; non-admins are redirected home. */}
+          <Route path="/admin" element={<ProtectedRoute roles={['admin']}><AdminPage /></ProtectedRoute>} />
         </Routes>
         </ErrorBoundary>
       </div>

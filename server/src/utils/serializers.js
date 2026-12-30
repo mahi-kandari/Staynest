@@ -166,6 +166,7 @@ export const serializeListing = (row, { exactLocation = false } = {}) => {
       : roundCoordinate(row.longitude),
     houseRules: typeof row.house_rules === 'string' && row.house_rules.trim() ? row.house_rules : null,
     hostVerified: Boolean(row.host_verified),
+    featured: Boolean(row.is_featured),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

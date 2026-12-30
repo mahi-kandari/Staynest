@@ -60,6 +60,9 @@ export const loginUser = async (req, res) => {
     if (!user) {
       return res.status(404).json({ success: false, message: 'No account found with this email. Please sign up first.' });
     }
+    if (user.suspended_at) {
+      return res.status(403).json({ success: false, message: 'Your account has been suspended. Please contact Staynest support.' });
+    }
     if (!(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ success: false, message: 'Incorrect password for this email. Please try again.' });
     }

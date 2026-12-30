@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Star,
   BadgeCheck,
+  ShieldCheck,
   LogOut,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -469,6 +470,17 @@ const Navbar = () => {
                         >
                           <PlusCircle className="w-4 h-4 text-slate-500" />
                           <span>Become a host</span>
+                        </Link>
+                      )}
+
+                      {user.role === 'admin' && (
+                        <Link
+                          to="/admin"
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center space-x-3 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-rose-500" />
+                          <span>Admin panel</span>
                         </Link>
                       )}
 

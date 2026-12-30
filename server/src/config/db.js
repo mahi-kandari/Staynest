@@ -210,6 +210,22 @@ export const initializeDatabase = async () => {
       ADD COLUMN IF NOT EXISTS total_rooms INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE bookings
       ADD COLUMN IF NOT EXISTS rooms_booked INTEGER NOT NULL DEFAULT 1;
+    -- Admin panel: account suspension, featured listings, audit log.
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+    ALTER TABLE listings
+      ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS admin_actions (
+      id TEXT PRIMARY KEY,
+      admin_id TEXT,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT,
+      details JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS admin_actions_created_idx
+      ON admin_actions(created_at DESC);
     CREATE INDEX IF NOT EXISTS listings_active_created_idx
       ON listings(created_at DESC) WHERE deleted_at IS NULL;
     -- Booking-time snapshots (policy + stay times the guest booked
