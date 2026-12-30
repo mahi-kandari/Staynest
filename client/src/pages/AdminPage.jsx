@@ -429,7 +429,7 @@ export default function AdminPage() {
                 { label: 'Guests', type: 'int', align: 'center' },
                 { label: 'Total', type: 'inr', align: 'right' },
                 { label: 'Status', type: 'text' },
-                { label: 'Actions' },
+                { label: 'Actions', width: '13%' },
               ]}
               rows={rows.map((b) => ({
                 key: b._id,

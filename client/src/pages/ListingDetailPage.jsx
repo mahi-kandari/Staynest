@@ -275,12 +275,6 @@ const ListingDetailPage = () => {
   const toggleSaved = async () => {
     // Saving is independent of the picked dates — a booked range in
     // the booking box must never block the heart.
-    if (roomsLeft !== null && roomsCount > roomsLeft) {
-      setBookingError(roomsLeft === 0
-        ? 'No rooms left for these dates.'
-        : `Only ${roomsLeft} room${roomsLeft === 1 ? '' : 's'} left for these dates`);
-      return;
-    }
     if (!user) { openAuthModal('login'); return; }
     setSaveError('');
     try {
@@ -339,6 +333,12 @@ const ListingDetailPage = () => {
     const checkOutDateTime = new Date(`${checkOut}T${checkOutTime}:00`);
     if (checkInDateTime >= checkOutDateTime) {
       setBookingError('Check-out must be after check-in');
+      return;
+    }
+    if (roomsLeft !== null && roomsCount > roomsLeft) {
+      setBookingError(roomsLeft === 0
+        ? 'No rooms left for these dates.'
+        : `Only ${roomsLeft} room${roomsLeft === 1 ? '' : 's'} left for these dates.`);
       return;
     }
     setBookingLoading(true);
@@ -427,7 +427,7 @@ const ListingDetailPage = () => {
     if (!checkIn || !checkOut || totalRooms <= 1) return null;
     let maxOccupied = 0;
     for (let night = new Date(`${checkIn}T00:00:00`); night < new Date(`${checkOut}T00:00:00`); night.setDate(night.getDate() + 1)) {
-      const iso = night.toISOString().slice(0, 10);
+      const iso = `${night.getFullYear()}-${String(night.getMonth() + 1).padStart(2, '0')}-${String(night.getDate()).padStart(2, '0')}`;
       const occupied = occupancy
         .filter((range) => iso >= range.checkIn && iso < range.checkOut)
         .reduce((sum, range) => sum + (range.roomsBooked || 1), 0);
@@ -881,7 +881,7 @@ const ListingDetailPage = () => {
                         className="w-full cursor-pointer bg-transparent text-sm text-slate-900 outline-none"
                         aria-label="Rooms"
                       >
-                        {Array.from({ length: totalRooms }, (_, i) => (
+                        {Array.from({ length: roomsLeft === null ? totalRooms : Math.max(roomsLeft, 0) }, (_, i) => (
                           <option key={i + 1} value={i + 1}>{i + 1} room{i > 0 ? 's' : ''}</option>
                         ))}
                       </select>
